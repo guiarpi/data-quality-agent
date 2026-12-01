@@ -234,6 +234,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "task_order": selected_task_names,
                 "task_results": task_raw_findings,
+                "config": config,
             }
         )
 

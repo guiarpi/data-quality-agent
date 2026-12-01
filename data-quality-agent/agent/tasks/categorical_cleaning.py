@@ -12,7 +12,12 @@ import pandas as pd
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 from agent.tasks.dtypes import is_text_dtype
 from agent.tasks.llm_dedup import assess_pairs as _llm_assess_pairs
-from knowledge.knowledge_base import KnowledgeBase
+from knowledge.knowledge_base import (
+    RESURFACED_LABEL,
+    KnowledgeBase,
+    count_resurfaced,
+    finding_annotation,
+)
 
 _SAMPLE_SIZE = 5
 _DOUBLE_SPACE = re.compile(r" {2,}")
@@ -165,7 +170,7 @@ class CategoricalCleaningTask(BaseTask):
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
             df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
 
-        kb = KnowledgeBase(kb_path)
+        kb = KnowledgeBase.from_config(kb_path, ctx.config)
         total_rows = len(df)
         findings: list[dict[str, Any]] = []
         suppressed: list[dict[str, Any]] = []
@@ -229,7 +234,10 @@ class CategoricalCleaningTask(BaseTask):
                 continue
 
             # KB suppression — one entry per column covers all finding types.
-            if kb.is_false_positive(col, "categorical_cleaning"):
+            # Its magnitude is the number of distinct issues found in the column.
+            issue_count = len(variant_groups) + len(fuzzy) + len(low_freq)
+            check = kb.check(col, "categorical_cleaning", issue_count)
+            if check.suppress:
                 suppressed.append({"column": col, "issue_type": "categorical_cleaning"})
                 continue
 
@@ -247,6 +255,8 @@ class CategoricalCleaningTask(BaseTask):
             }
             if prior_note:
                 finding["prior_note"] = prior_note
+            finding["observed_value"] = issue_count
+            finding["previously_accepted"] = check.finding_field()
             findings.append(finding)
 
         reports_dir.mkdir(parents=True, exist_ok=True)
@@ -275,6 +285,7 @@ class CategoricalCleaningTask(BaseTask):
                 "columns_with_fuzzy_pairs": sum(1 for f in findings if f["has_fuzzy_pairs"]),
                 "columns_with_low_frequency": sum(1 for f in findings if f["has_low_frequency"]),
                 "suppressed_by_learnings": len(suppressed),
+                "resurfaced_count": count_resurfaced(findings),
             },
             report_path=report_path,
             raw_findings={
@@ -363,6 +374,7 @@ def _render_report(
         f"| Columns with low-frequency categories | "
         f"{sum(1 for f in findings if f['has_low_frequency'])} |",
         f"| Findings suppressed by prior learnings | {len(suppressed)} |",
+        f"| {RESURFACED_LABEL} | {count_resurfaced(findings)} |",
         f"| Columns skipped (cardinality or exclusion) | {len(skipped)} |",
         "",
     ]
@@ -373,7 +385,7 @@ def _render_report(
 
     for f in findings:
         col = f["column"]
-        note = f" _(prior note: {f['prior_note']})_" if f.get("prior_note") else ""
+        note = finding_annotation(f)
         lines.extend([
             f"## `{col}`{note}",
             "",

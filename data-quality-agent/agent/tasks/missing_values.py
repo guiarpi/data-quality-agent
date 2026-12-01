@@ -7,7 +7,12 @@ from typing import Any
 import pandas as pd
 
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
-from knowledge.knowledge_base import KnowledgeBase
+from knowledge.knowledge_base import (
+    RESURFACED_LABEL,
+    KnowledgeBase,
+    count_resurfaced,
+    describe_previously_accepted,
+)
 
 
 class MissingValuesTask(BaseTask):
@@ -37,7 +42,7 @@ class MissingValuesTask(BaseTask):
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
             df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
 
-        kb = KnowledgeBase(kb_path)
+        kb = KnowledgeBase.from_config(kb_path, ctx.config)
         total_rows = len(df)
 
         null_profile: list[dict[str, Any]] = []
@@ -68,14 +73,17 @@ class MissingValuesTask(BaseTask):
 
             if null_rate >= high_null_threshold:
                 issue_type = "high_null"
-                if kb.is_false_positive(col, issue_type):
+                check = kb.check(col, issue_type, null_rate)
+                if check.suppress:
                     suppressed.append({"column": col, "issue_type": issue_type})
                     continue
                 high_null.append(
                     {
                         "column": col,
                         "null_rate": null_rate,
+                        "observed_value": null_rate,
                         "note": kb.get_note(col, issue_type) or "",
+                        "previously_accepted": check.finding_field(),
                     }
                 )
 
@@ -104,6 +112,7 @@ class MissingValuesTask(BaseTask):
                 "always_null_count": len(always_null),
                 "high_null_count": len(high_null),
                 "suppressed_by_learnings_count": len(suppressed),
+                "resurfaced_count": count_resurfaced(high_null),
             },
             report_path=report_path,
             raw_findings={
@@ -142,6 +151,7 @@ def _render_report(
         f"| Always-null columns | {len(always_null)} |",
         f"| High-null columns | {len(high_null)} |",
         f"| Findings suppressed by prior learnings | {len(suppressed)} |",
+        f"| {RESURFACED_LABEL} | {count_resurfaced(high_null)} |",
         "",
         "## Null profile",
         "",
@@ -171,6 +181,9 @@ def _render_report(
         lines.append("| --- | ---: | --- |")
         for row in high_null:
             note = row["note"] if row["note"] else ""
+            prev = describe_previously_accepted(row.get("previously_accepted"))
+            if prev:
+                note = f"**{prev}**" + (f" — {note}" if note else "")
             lines.append(f"| `{row['column']}` | {row['null_rate']:.1%} | {note} |")
     else:
         lines.append("_None._")

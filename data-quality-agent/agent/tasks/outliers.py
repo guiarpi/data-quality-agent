@@ -10,7 +10,12 @@ import pandas as pd
 
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 from agent.tasks.dtypes import is_text_dtype
-from knowledge.knowledge_base import KnowledgeBase
+from knowledge.knowledge_base import (
+    RESURFACED_LABEL,
+    KnowledgeBase,
+    count_resurfaced,
+    finding_annotation,
+)
 
 _SAMPLE_SIZE = 5
 
@@ -222,7 +227,7 @@ class OutliersTask(BaseTask):
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
             df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
 
-        kb = KnowledgeBase(kb_path)
+        kb = KnowledgeBase.from_config(kb_path, ctx.config)
         findings: list[dict[str, Any]] = []
         suppressed: list[dict[str, Any]] = []
         skipped: list[str] = []
@@ -245,7 +250,8 @@ class OutliersTask(BaseTask):
                 if temp["total"] == 0:
                     continue
 
-                if kb.is_false_positive(col, "outlier_temporal"):
+                check = kb.check(col, "outlier_temporal", temp["rate"])
+                if check.suppress:
                     suppressed.append({"column": col, "issue_type": "outlier_temporal"})
                     continue
 
@@ -264,6 +270,8 @@ class OutliersTask(BaseTask):
                 }
                 if prior_note:
                     finding["prior_note"] = prior_note
+                finding["observed_value"] = temp["rate"]
+                finding["previously_accepted"] = check.finding_field()
                 findings.append(finding)
                 continue
 
@@ -284,7 +292,8 @@ class OutliersTask(BaseTask):
             if total_flagged == 0:
                 continue
 
-            if kb.is_false_positive(col, "outlier"):
+            check = kb.check(col, "outlier", total_flagged / non_null_count)
+            if check.suppress:
                 suppressed.append({"column": col, "issue_type": "outlier"})
                 continue
 
@@ -321,6 +330,8 @@ class OutliersTask(BaseTask):
             }
             if prior_note:
                 finding["prior_note"] = prior_note
+            finding["observed_value"] = total_flagged / non_null_count
+            finding["previously_accepted"] = check.finding_field()
             findings.append(finding)
 
         reports_dir.mkdir(parents=True, exist_ok=True)
@@ -350,6 +361,7 @@ class OutliersTask(BaseTask):
                 "numeric_columns_with_outliers": len(numeric_findings),
                 "timestamp_columns_with_temporal_outliers": len(temporal_findings),
                 "suppressed_by_learnings": len(suppressed),
+                "resurfaced_count": count_resurfaced(findings),
             },
             report_path=report_path,
             raw_findings={
@@ -394,6 +406,7 @@ def _render_report(
         f"| Numeric columns with outliers | {len(numeric)} |",
         f"| Timestamp columns with temporal outliers | {len(temporal)} |",
         f"| Findings suppressed by prior learnings | {len(suppressed)} |",
+        f"| {RESURFACED_LABEL} | {count_resurfaced(findings)} |",
         f"| Columns skipped | {len(skipped)} |",
         "",
     ]
@@ -418,7 +431,7 @@ def _render_report(
                 if zsc["total"] else "—"
             )
             sample_str = ", ".join(f"`{v}`" for v in f["sample_values"])
-            note = f" _(prior note: {f['prior_note']})_" if f.get("prior_note") else ""
+            note = finding_annotation(f)
             lines.append(
                 f"| `{f['column']}` | {iqr_str} | {fence_str} | {zsc_str} | {sample_str}{note} |"
             )
@@ -466,7 +479,7 @@ def _render_report(
         for f in temporal:
             t = f["temporal"]
             sample_str = ", ".join(f"`{v}`" for v in f["sample_values"])
-            note = f" _(prior note: {f['prior_note']})_" if f.get("prior_note") else ""
+            note = finding_annotation(f)
             lines.append(
                 f"| `{f['column']}` | {t['total']} | {t['rate']:.1%} | {sample_str}{note} |"
             )
