@@ -47,9 +47,16 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python -m agent.runner --config ci/ci_agent_config.yaml
 
+      # ── Recall check ────────────────────────────────────────────────────────
+      # Fail if the agent misses any defect listed in ci/outputs/planted.json,
+      # the ground-truth manifest written by generate_ci_data.py.
+      - name: Check recall against planted defects
+        working-directory: data-quality-agent
+        run: python ci/check_recall.py
+
       # ── Quality gate ────────────────────────────────────────────────────────
-      # Parse the generated reports and fail if critical issue counts exceed
-      # the thresholds defined in ci/quality_gate.py.
+      # Parse the generated reports and fail if any issue count falls outside
+      # the (min, max) range defined in ci/quality_gate.py.
       - name: Evaluate quality gate
         working-directory: data-quality-agent
         run: python ci/quality_gate.py --reports-dir ci/outputs/reports
@@ -60,5 +67,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: data-quality-reports-${{ github.run_number }}
-          path: data-quality-agent/ci/outputs/reports/
+          path: |
+            data-quality-agent/ci/outputs/reports/
+            data-quality-agent/ci/outputs/planted.json
           retention-days: 30
