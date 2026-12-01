@@ -104,3 +104,26 @@ categorical_cleaning:
     - PAGE_SOURCE
     - SESSION_ID
     - CONTACT_ID
+
+# Knowledge base — how accepted false positives are suppressed on later runs.
+# An accepted finding stays suppressed only while its current magnitude is
+# within the value recorded at review time plus this tolerance; beyond that it
+# is reported again as "previously accepted, now worse", showing both values.
+# Rates are fractions (0.10 = 10 percentage points); categorical_cleaning is a
+# count of variant groups + fuzzy pairs + low-frequency values.
+# Yes/no issue types (missing_definition, dictionary_only, always_null,
+# unmappable_type) have nothing to compare and stay suppressed once accepted.
+knowledge_base:
+  tolerance:
+    high_null: 0.10
+    type_mismatch: 0.05
+    impossible_value: 0.05
+    invalid_entry: 0.05
+    placeholder_value: 0.05
+    whitespace_anomaly: 0.05
+    outlier: 0.05
+    outlier_temporal: 0.05
+    categorical_cleaning: 2
+  # Optional: show accepted findings again for re-review after this many days.
+  # null = never expire.
+  review_after_days: null

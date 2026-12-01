@@ -146,20 +146,34 @@ def _card_metrics(
     def _warn_if(count: int) -> str:
         return "warn" if count > 0 else "ok"
 
+    # Keys below must match each task's TaskResult.findings exactly; a wrong
+    # key reads as 0 and turns the card green while the report lists issues.
+    resurfaced = int(f.get("resurfaced_count", 0) or 0)
+
+    def _with_resurfaced(
+        metrics: list[tuple[str, Any]], status: str
+    ) -> tuple[list[tuple[str, Any]], str]:
+        if resurfaced:
+            return metrics + [("now worse", resurfaced)], "warn"
+        return metrics, status
+
     if task_name == "data_dictionary":
-        issues = f.get("missing_defs", 0) + f.get("extra_dict_vars", 0) + f.get("inconsistencies", 0)
-        return [
-            ("missing defs", f.get("missing_defs", 0)),
-            ("extra vars", f.get("extra_dict_vars", 0)),
-            ("type issues", f.get("inconsistencies", 0)),
-        ], _warn_if(issues)
+        missing = f.get("missing_definition_count", 0)
+        extra = f.get("dictionary_only_count", 0)
+        types = f.get("inconsistency_count", 0)
+        return _with_resurfaced([
+            ("missing defs", missing),
+            ("extra vars", extra),
+            ("type issues", types),
+        ], _warn_if(missing + extra + types))
 
     if task_name == "missing_values":
-        issues = f.get("always_null", 0) + f.get("high_null", 0)
-        return [
-            ("always null", f.get("always_null", 0)),
-            ("high null", f.get("high_null", 0)),
-        ], _warn_if(issues)
+        always = f.get("always_null_count", 0)
+        high = f.get("high_null_count", 0)
+        return _with_resurfaced([
+            ("always null", always),
+            ("high null", high),
+        ], _warn_if(always + high))
 
     if task_name == "data_types":
         return [
@@ -168,24 +182,28 @@ def _card_metrics(
 
     if task_name == "impossible_values":
         issues = f.get("rules_with_violations", 0)
-        return [
+        return _with_resurfaced([
             ("rules evaluated", f.get("rules_evaluated", 0)),
             ("violations", issues),
-        ], _warn_if(issues)
+        ], _warn_if(issues))
 
     if task_name == "invalid_entries":
-        issues = f.get("rules_with_violations", 0)
-        return [
-            ("checks run", f.get("rules_evaluated", 0)),
-            ("violations", issues),
-        ], _warn_if(issues)
+        rules = f.get("rule_violations", 0)
+        placeholders = f.get("columns_with_placeholders", 0)
+        whitespace = f.get("columns_with_whitespace", 0)
+        return _with_resurfaced([
+            ("rule violations", rules),
+            ("placeholder cols", placeholders),
+            ("whitespace cols", whitespace),
+        ], _warn_if(rules + placeholders + whitespace))
 
     if task_name == "outliers":
-        issues = f.get("columns_with_iqr_outliers", 0) + f.get("columns_with_zscore_outliers", 0)
-        return [
-            ("IQR flagged", f.get("columns_with_iqr_outliers", 0)),
-            ("Z-score flagged", f.get("columns_with_zscore_outliers", 0)),
-        ], _warn_if(issues)
+        numeric = f.get("numeric_columns_with_outliers", 0)
+        temporal = f.get("timestamp_columns_with_temporal_outliers", 0)
+        return _with_resurfaced([
+            ("numeric cols", numeric),
+            ("temporal cols", temporal),
+        ], _warn_if(numeric + temporal))
 
     if task_name == "categorical_cleaning":
         issues = (
@@ -193,11 +211,11 @@ def _card_metrics(
             + f.get("columns_with_fuzzy_pairs", 0)
             + f.get("columns_with_low_frequency", 0)
         )
-        return [
+        return _with_resurfaced([
             ("case variants", f.get("columns_with_case_variants", 0)),
             ("fuzzy pairs", f.get("columns_with_fuzzy_pairs", 0)),
             ("low frequency", f.get("columns_with_low_frequency", 0)),
-        ], _warn_if(issues)
+        ], _warn_if(issues))
 
     # Generic fallback
     items = [(k.replace("_", " "), v) for k, v in f.items() if isinstance(v, int)][:3]

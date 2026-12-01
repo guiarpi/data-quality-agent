@@ -98,7 +98,9 @@ Two lessons follow:
 **Type inconsistencies (2).** `latitude` and `longitude` are declared as `Number`
 in the published dictionary but hold non-integer floats. This is a dictionary
 imprecision rather than a data defect — a good example of a finding a human
-should mark as a false positive once, after which it stays suppressed.
+should mark as a false positive once, after which it stays suppressed — unless
+the share of failing values later grows beyond the configured tolerance, in
+which case it is raised again as "previously accepted, now worse".
 
 **Categorical inconsistencies.** One column with case/whitespace variants, two
 with fuzzy near-duplicate pairs, and twelve with low-frequency categories. The

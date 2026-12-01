@@ -28,7 +28,8 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 ## Commands (from the inner `data-quality-agent/` directory)
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt                            # runtime + pytest
+python -m pytest                                               # unit + end-to-end tests
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 7 tasks
 python ci/check_recall.py                                      # every planted defect found
@@ -36,8 +37,9 @@ python ci/quality_gate.py                                      # CI thresholds (
 python -m agent.runner --config ../examples/nyc311/agent_config.yaml   # real data (needs nyc311.csv)
 ```
 
-A healthy run: 7/7 tasks complete, zero warnings with `python -W always`, the
-recall check and quality gate both exit 0, and an HTML dashboard is written.
+A healthy run: all tests pass, 7/7 tasks complete, zero warnings with
+`python -W always`, the recall check and quality gate both exit 0, and an HTML
+dashboard is written.
 
 ## Architecture
 
@@ -45,6 +47,10 @@ recall check and quality gate both exit 0, and an HTML dashboard is written.
   `RunContext` carries `base_dir`, `config`, `sample_df`. `TaskResult` carries
   `ok`, `message`, `findings`, `report_path`, `raw_findings`.
 - New checks: add one class and one entry in `TASK_FACTORIES` in `runner.py`.
+- Suppression goes through `kb.check(column, issue_type, magnitude)` and the
+  finding carries `observed_value` and `previously_accepted`. A new issue type
+  with a size needs an entry in `MEASURES` and `DEFAULT_TOLERANCES` in
+  `knowledge/knowledge_base.py`; without a magnitude it is suppressed forever.
 - All behaviour is configured in YAML. Do not hard-code columns, thresholds or
   paths in Python.
 - Optional dependencies (the `anthropic` package, API keys) must fall back
@@ -84,8 +90,8 @@ Items have IDs (P0.1, P0.2 … P3.2) and are ordered by priority.
 
 ## Verification — required before calling an item done
 
-1. All existing tests pass (once a suite exists), and the full CI command
-   sequence above runs cleanly with `python -W always`.
+1. `python -m pytest` passes, and the full CI command sequence above runs
+   cleanly with `python -W always`. New behaviour gets tests in `tests/`.
 2. For any change to a detector or the gate: deliberately break the relevant
    detector, confirm CI or a test now **fails**, then restore it. A check that
    has never been seen to fail is not trusted.

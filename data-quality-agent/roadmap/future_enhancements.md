@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0.1 done (branch `feature/p0-1-ground-truth-gate`, commits `3c4be04`–`0b19adb`). The rest is backlog.
+**Status:** P0.1 and P0.2 done. The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -32,7 +32,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ID | Enhancement | Effort | Impact | Risk | Prerequisite |
 |---|---|---|---|---|---|
 | ~~**P0.1**~~ | ✅ **Done** (`0b19adb`) — Ground-truth manifest and two-sided quality gate | 3–4 h | **Critical** | Low | — |
-| **P0.2** | Make suppression react when a problem gets worse | 3–4 h | **Critical** | Medium | — |
+| ~~**P0.2**~~ | ✅ **Done** (`98995e7`) — Make suppression react when a problem gets worse | 3–4 h | **Critical** | Medium | — |
 | **P0.3** | Representative sampling | 3–4 h | High | Low | — |
 | **P1.1** | Core test suite: unit, clean-data precision, property-based | 6–8 h | High | Low | P0.1 |
 | **P1.2** | Learning-loop tests and file-based review | 4–6 h | High | Medium | — |
@@ -142,6 +142,8 @@ was missed.
 
 ## P0.2 — Make suppression react when a problem gets worse
 
+**Status:** ✅ Done — commits `56d5aa6`–`98995e7` on `feature/p0-2-suppression-tolerance`.
+
 **Effort:** 3–4 h · **Impact:** Critical · **Risk:** Medium · **Prerequisite:** none
 
 ### Goal
@@ -183,6 +185,30 @@ meaningfully worsened, in which case it comes back, clearly labelled.
 
 This changes the knowledge-base data format, which is why it is rated medium
 risk. The migration subtask keeps existing learnings readable.
+
+### Result
+
+- Learnings store `observed_value`, `tolerance` and optional
+  `review_after_days`. `KnowledgeBase.check()` returns `new`, `suppressed`,
+  `worse` or `expired`. Magnitudes are rates (null, violation, type-check
+  failure) or, for `categorical_cleaning`, a count of issues. Tolerances live in
+  a new `knowledge_base:` config section. Old learnings without
+  `observed_value` still suppress as before.
+- **Beyond the backlog:** the latest decision for a (column, issue type) pair now
+  wins. Before, the oldest `false_positive` matched first, so re-reviewing could
+  never override it, and re-accepting at a new level would not have worked.
+- Reports gain a summary row and an inline "⚠ Previously accepted, now worse"
+  label with both values. The reviewer stores magnitudes and asks again about
+  findings that resurfaced.
+- First test suite: `pytest`, 33 tests, run in CI before the agent. Breaking 15
+  behaviours one at a time made the suite fail every time.
+- **Found along the way:** 4 of the 7 dashboard cards read summary keys the
+  tasks never emit, so they always showed 0 and green. On the CI data, 13
+  missing definitions, 3 type issues, 5 null problems, 4 invalid-entry findings
+  and 2 outlier columns did not appear on any card. Fixed in `9bf365b` and
+  covered by a test that feeds real task output to the cards.
+- Still not covered: yes/no issue types (`missing_definition`, `always_null`, …)
+  have no size, so an expired learning brings them back without a label.
 
 ---
 

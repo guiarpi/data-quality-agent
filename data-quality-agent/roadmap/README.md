@@ -42,13 +42,13 @@ data quality lifecycle:
 
 ## Future enhancements
 
-P0.1 is done; the rest is backlog. Each item is scoped with subtasks, effort, impact and
+P0.1 and P0.2 are done; the rest is backlog. Each item is scoped with subtasks, effort, impact and
 expected outcome in [`future_enhancements.md`](future_enhancements.md).
 
 | ID | Enhancement | Effort | Impact |
 | --- | --- | --- | --- |
 | ~~**P0.1**~~ | ✅ Done (`0b19adb`) — Ground-truth manifest and two-sided quality gate | 3–4 h | Critical |
-| **P0.2** | Make suppression react when a problem gets worse | 3–4 h | Critical |
+| ~~**P0.2**~~ | ✅ Done (`98995e7`) — Make suppression react when a problem gets worse | 3–4 h | Critical |
 | **P0.3** | Representative sampling | 3–4 h | High |
 | P1.1 | Core test suite: unit, clean-data precision, property-based | 6–8 h | High |
 | P1.2 | Learning-loop tests and file-based review | 4–6 h | High |

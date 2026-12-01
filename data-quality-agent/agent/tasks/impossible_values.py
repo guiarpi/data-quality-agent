@@ -7,7 +7,12 @@ from typing import Any
 import pandas as pd
 
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
-from knowledge.knowledge_base import KnowledgeBase
+from knowledge.knowledge_base import (
+    RESURFACED_LABEL,
+    KnowledgeBase,
+    count_resurfaced,
+    finding_annotation,
+)
 
 # Number of example violating values to show in the report / review loop.
 _SAMPLE_SIZE = 5
@@ -242,7 +247,7 @@ class ImpossibleValuesTask(BaseTask):
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
             df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
 
-        kb = KnowledgeBase(kb_path)
+        kb = KnowledgeBase.from_config(kb_path, ctx.config)
         findings: list[dict[str, Any]] = []
         suppressed: list[dict[str, Any]] = []
         skipped_rules: list[str] = []
@@ -268,13 +273,16 @@ class ImpossibleValuesTask(BaseTask):
             if result["violation_rate"] < min_violation_rate:
                 continue  # Below the configured reporting threshold.
 
-            if kb.is_false_positive(label, "impossible_value"):
+            check = kb.check(label, "impossible_value", result["violation_rate"])
+            if check.suppress:
                 suppressed.append({"label": label, "issue_type": "impossible_value"})
                 continue
 
             prior_note = kb.get_note(label, "impossible_value")
             if prior_note:
                 result["prior_note"] = prior_note
+            result["observed_value"] = result["violation_rate"]
+            result["previously_accepted"] = check.finding_field()
 
             findings.append(result)
 
@@ -300,6 +308,7 @@ class ImpossibleValuesTask(BaseTask):
                 "rules_evaluated": len(rules_cfg),
                 "rules_with_violations": len(findings),
                 "suppressed_by_learnings": len(suppressed),
+                "resurfaced_count": count_resurfaced(findings),
             },
             report_path=report_path,
             raw_findings={
@@ -336,6 +345,7 @@ def _render_report(
         "| --- | ---: |",
         f"| Rules with violations | {len(findings)} |",
         f"| Findings suppressed by prior learnings | {len(suppressed)} |",
+        f"| {RESURFACED_LABEL} | {count_resurfaced(findings)} |",
         f"| Rules skipped (column absent or unknown type) | {len(skipped_rules)} |",
         "",
     ]
@@ -349,7 +359,7 @@ def _render_report(
         ])
         for f in findings:
             sample_str = ", ".join(f"`{v}`" for v in f["sample_values"])
-            note = f" _(prior note: {f['prior_note']})_" if f.get("prior_note") else ""
+            note = finding_annotation(f)
             lines.append(
                 f"| **{f['label']}** | {f['rule_type']} | `{f['column']}` "
                 f"| {f['violation_count']:,} | {f['violation_rate']:.1%} "

@@ -76,7 +76,8 @@ data-quality-agent/
 ├── config/
 │   └── agent_config.yaml       # Default thresholds and paths — no code changes to reconfigure
 ├── knowledge/
-│   └── knowledge_base.py       # Load / save / query learnings.json
+│   └── knowledge_base.py       # learnings.json; suppression within tolerance of the accepted level
+├── tests/                      # pytest suite (pip install -r requirements-dev.txt)
 ├── projects/
 │   └── new_project_template/   # Copy this to create an isolated per-project config
 ├── outputs/
@@ -130,7 +131,9 @@ Edit `config/agent_config.yaml`. The file is organised into sections — one per
 | `knowledge_base_path` | Path to the learnings JSON file | `knowledge/learnings.json` |
 
 **Other sections** (all optional — sensible defaults apply if omitted):
-`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `html_report` · `llm_dedup`
+`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `html_report` · `llm_dedup` · `knowledge_base`
+
+**Accepted findings are tied to their size.** A false positive is suppressed only while it stays within the level recorded at review time plus a tolerance (`knowledge_base.tolerance`, e.g. `high_null: 0.10`). If it gets meaningfully worse it is reported again as "previously accepted, now worse", showing both values. An optional `review_after_days` brings accepted findings back for re-review.
 
 See the inline comments in `config/agent_config.yaml` for every key and its default.
 

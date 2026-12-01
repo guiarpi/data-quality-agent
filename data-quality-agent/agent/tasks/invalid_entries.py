@@ -9,7 +9,12 @@ import pandas as pd
 
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 from agent.tasks.dtypes import is_text_dtype
-from knowledge.knowledge_base import KnowledgeBase
+from knowledge.knowledge_base import (
+    RESURFACED_LABEL,
+    KnowledgeBase,
+    count_resurfaced,
+    finding_annotation,
+)
 
 # ---------------------------------------------------------------------------
 # Placeholder detection
@@ -144,7 +149,8 @@ def _check_placeholders(
         if rate < min_violation_rate:
             continue
 
-        if kb.is_false_positive(col, "placeholder_value"):
+        check = kb.check(col, "placeholder_value", rate)
+        if check.suppress:
             suppressed.append({"column": col, "issue_type": "placeholder_value"})
             continue
 
@@ -161,6 +167,8 @@ def _check_placeholders(
         }
         if prior_note:
             finding["prior_note"] = prior_note
+        finding["observed_value"] = rate
+        finding["previously_accepted"] = check.finding_field()
         findings.append(finding)
 
     return findings, suppressed
@@ -197,7 +205,8 @@ def _check_whitespace(
         if rate < min_violation_rate:
             continue
 
-        if kb.is_false_positive(col, "whitespace_anomaly"):
+        check = kb.check(col, "whitespace_anomaly", rate)
+        if check.suppress:
             suppressed.append({"column": col, "issue_type": "whitespace_anomaly"})
             continue
 
@@ -214,6 +223,8 @@ def _check_whitespace(
         }
         if prior_note:
             finding["prior_note"] = prior_note
+        finding["observed_value"] = rate
+        finding["previously_accepted"] = check.finding_field()
         findings.append(finding)
 
     return findings, suppressed
@@ -297,7 +308,7 @@ class InvalidEntriesTask(BaseTask):
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
             df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
 
-        kb = KnowledgeBase(kb_path)
+        kb = KnowledgeBase.from_config(kb_path, ctx.config)
         rule_findings: list[dict[str, Any]] = []
         suppressed: list[dict[str, Any]] = []
         skipped_rules: list[str] = []
@@ -321,13 +332,16 @@ class InvalidEntriesTask(BaseTask):
             if result["violation_rate"] < min_violation_rate:
                 continue
 
-            if kb.is_false_positive(label, "invalid_entry"):
+            check = kb.check(label, "invalid_entry", result["violation_rate"])
+            if check.suppress:
                 suppressed.append({"label": label, "issue_type": "invalid_entry"})
                 continue
 
             prior_note = kb.get_note(label, "invalid_entry")
             if prior_note:
                 result["prior_note"] = prior_note
+            result["observed_value"] = result["violation_rate"]
+            result["previously_accepted"] = check.finding_field()
             rule_findings.append(result)
 
         # --- Automatic checks ---
@@ -381,6 +395,7 @@ class InvalidEntriesTask(BaseTask):
                 "columns_with_placeholders": len(placeholder_findings),
                 "columns_with_whitespace": len(whitespace_findings),
                 "suppressed_by_learnings": len(suppressed),
+                "resurfaced_count": count_resurfaced(all_findings),
             },
             report_path=report_path,
             raw_findings=raw_findings_payload,
@@ -398,7 +413,7 @@ def _findings_table(findings: list[dict[str, Any]]) -> list[str]:
     ]
     for f in findings:
         sample_str = ", ".join(f"`{v}`" for v in f["sample_values"])
-        note = f" _(prior note: {f['prior_note']})_" if f.get("prior_note") else ""
+        note = finding_annotation(f)
         lines.append(
             f"| **{f['label']}** | {f['rule_type']} "
             f"| {f['violation_count']:,} | {f['violation_rate']:.1%} "
@@ -435,6 +450,7 @@ def _render_report(
         f"| Columns with whitespace anomalies | {len(whitespace_findings)} |",
         f"| Total findings | {total_findings} |",
         f"| Findings suppressed by prior learnings | {len(suppressed)} |",
+        f"| {RESURFACED_LABEL} | {count_resurfaced(rule_findings + placeholder_findings + whitespace_findings)} |",
         f"| Rules skipped (column absent or unknown type) | {len(skipped_rules)} |",
         "",
     ]

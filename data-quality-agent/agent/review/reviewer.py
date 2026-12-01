@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from knowledge.knowledge_base import KnowledgeBase
+from knowledge.knowledge_base import KnowledgeBase, describe_previously_accepted
 
 # Maps short single-character inputs to resolution labels.
 _RESOLUTION_KEYS = {
@@ -165,9 +165,15 @@ def _review_finding(
     expected_type: str,
     detail: str,
     context: dict[str, Any],
+    observed_value: float | None = None,
+    previously_accepted: dict[str, Any] | None = None,
 ) -> bool:
     """Show one finding and collect the human's response.
-    Returns False if the reviewer chose to quit, True otherwise."""
+    Returns False if the reviewer chose to quit, True otherwise.
+
+    `observed_value` is stored with the decision, so an accepted false
+    positive is only suppressed while it stays near this level.
+    """
     print()
     print(_DIVIDER)
     print(f"  Finding {index} of {total}  —  {issue_type}")
@@ -175,6 +181,8 @@ def _review_finding(
     print(f"  Column   : {column or '(n/a)'}")
     print(f"  Expected : {expected_type}")
     print(f"  Detail   : {detail}")
+    if previously_accepted:
+        print(f"  {describe_previously_accepted(previously_accepted)}")
 
     # Compute fuzzy suggestions and determine whether to offer the [m] option.
     suggestions: list[tuple[str, float]] = []
@@ -203,7 +211,9 @@ def _review_finding(
             best = suggestions[0][0]
             fix_label = f"rename '{column}' → '{best}' in the dictionary"
 
-    already = _already_reviewed(kb, column, issue_type)
+    # A finding that resurfaced after acceptance needs a fresh decision, so it
+    # skips the "already reviewed" shortcut.
+    already = previously_accepted is None and _already_reviewed(kb, column, issue_type)
     if already:
         existing_note = kb.get_note(column, issue_type)
         print()
@@ -288,6 +298,7 @@ def _review_finding(
         detail=detail,
         resolution=resolution,
         note=note,
+        observed_value=observed_value,
     )
     print(f"  Saved — {resolution}.")
     return True
@@ -340,7 +351,7 @@ def run_review(raw_findings: dict[str, Any]) -> int:
         print("\nNo knowledge-base path in findings payload; skipping review.")
         return 0
 
-    kb = KnowledgeBase(Path(kb_path))
+    kb = KnowledgeBase.from_config(Path(kb_path), raw_findings.get("config") or {})
 
     queue: list[dict[str, Any]] = []
 
@@ -374,6 +385,8 @@ def run_review(raw_findings: dict[str, Any]) -> int:
             queue.append(
                 {
                     "task_name": task_name,
+                    "observed_value": row.get("observed_value"),
+                    "previously_accepted": row.get("previously_accepted"),
                     "context": payload,
                     "column": row["column"],
                     "issue_type": issue_type,
@@ -398,6 +411,8 @@ def run_review(raw_findings: dict[str, Any]) -> int:
             queue.append(
                 {
                     "task_name": task_name,
+                    "observed_value": row.get("observed_value"),
+                    "previously_accepted": row.get("previously_accepted"),
                     "context": payload,
                     "column": row["column"],
                     "issue_type": "high_null",
@@ -424,6 +439,8 @@ def run_review(raw_findings: dict[str, Any]) -> int:
             queue.append(
                 {
                     "task_name": task_name,
+                    "observed_value": row.get("observed_value"),
+                    "previously_accepted": row.get("previously_accepted"),
                     "context": payload,
                     "column": row["label"],
                     "issue_type": issue_type,
@@ -453,6 +470,8 @@ def run_review(raw_findings: dict[str, Any]) -> int:
             queue.append(
                 {
                     "task_name": task_name,
+                    "observed_value": row.get("observed_value"),
+                    "previously_accepted": row.get("previously_accepted"),
                     "context": payload,
                     "column": row["column"],
                     "issue_type": "categorical_cleaning",
@@ -471,6 +490,8 @@ def run_review(raw_findings: dict[str, Any]) -> int:
             queue.append(
                 {
                     "task_name": task_name,
+                    "observed_value": row.get("observed_value"),
+                    "previously_accepted": row.get("previously_accepted"),
                     "context": payload,
                     "column": row["column"],
                     "issue_type": issue_type,
@@ -492,6 +513,8 @@ def run_review(raw_findings: dict[str, Any]) -> int:
             queue.append(
                 {
                     "task_name": task_name,
+                    "observed_value": row.get("observed_value"),
+                    "previously_accepted": row.get("previously_accepted"),
                     "context": payload,
                     "column": row["label"],
                     "issue_type": "impossible_value",
@@ -528,6 +551,8 @@ def run_review(raw_findings: dict[str, Any]) -> int:
             expected_type=item["expected_type"],
             detail=item["detail"],
             context=item["context"],
+            observed_value=item.get("observed_value"),
+            previously_accepted=item.get("previously_accepted"),
         )
         if not keep_going:
             print("\n  Review stopped. Progress saved.")
