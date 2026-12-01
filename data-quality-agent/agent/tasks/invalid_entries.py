@@ -7,6 +7,7 @@ from typing import Any
 
 import pandas as pd
 
+from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 from agent.tasks.dtypes import is_text_dtype
 from knowledge.knowledge_base import (
@@ -288,7 +289,6 @@ class InvalidEntriesTask(BaseTask):
         dd_cfg = ctx.config.get("data_dictionary", {})
 
         csv_path = (ctx.base_dir / dd_cfg["csv_path"]).resolve()
-        sample_rows = int(dd_cfg.get("sample_rows", 50_000))
         min_violation_rate = float(cfg.get("min_violation_rate", 0.0))
         check_placeholders = bool(cfg.get("check_placeholders", True))
         check_whitespace = bool(cfg.get("check_whitespace", True))
@@ -302,11 +302,12 @@ class InvalidEntriesTask(BaseTask):
         rules_cfg: list[dict[str, Any]] = cfg.get("rules", [])
 
         if ctx.sample_df is not None:
-            df = ctx.sample_df
+            df, sample_info = ctx.sample_df, ctx.sampling
         else:
             if not csv_path.is_file():
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
-            df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
+            df, sample_info = load_sample(csv_path, ctx.config)
+        sample_desc = describe_sample(sample_info, df)
 
         kb = KnowledgeBase.from_config(kb_path, ctx.config)
         rule_findings: list[dict[str, Any]] = []
@@ -367,7 +368,7 @@ class InvalidEntriesTask(BaseTask):
         report_path.write_text(
             _render_report(
                 csv_path=csv_path,
-                sample_rows=sample_rows,
+                sample_desc=sample_desc,
                 min_violation_rate=min_violation_rate,
                 rule_findings=rule_findings,
                 placeholder_findings=placeholder_findings,
@@ -425,7 +426,7 @@ def _findings_table(findings: list[dict[str, Any]]) -> list[str]:
 def _render_report(
     *,
     csv_path: Path,
-    sample_rows: int,
+    sample_desc: str,
     min_violation_rate: float,
     rule_findings: list[dict[str, Any]],
     placeholder_findings: list[dict[str, Any]],
@@ -438,7 +439,7 @@ def _render_report(
         "# Invalid entries quality report",
         "",
         f"- **CSV:** `{csv_path}`",
-        f"- **Sample rows:** {sample_rows:,}",
+        f"- **Sample:** {sample_desc}",
         f"- **Min violation rate to report:** {min_violation_rate:.1%}",
         "",
         "## Summary",

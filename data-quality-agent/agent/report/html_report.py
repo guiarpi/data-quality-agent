@@ -38,6 +38,7 @@ def render_html_report(
     config: dict[str, Any],
     base_dir: Path,
     timestamp: str | None = None,
+    sample_description: str | None = None,
 ) -> str:
     """Return a self-contained HTML string combining all task reports."""
     if timestamp is None:
@@ -45,7 +46,9 @@ def render_html_report(
 
     dd_cfg = config.get("data_dictionary", {})
     csv_path = dd_cfg.get("csv_path", "—")
-    sample_rows = dd_cfg.get("sample_rows", "—")
+    if sample_description is None:
+        rows = dd_cfg.get("sample_rows", "—")
+        sample_description = f"{int(rows):,} rows" if str(rows).isdigit() else str(rows)
 
     sections = []
     cards = []
@@ -76,7 +79,7 @@ def render_html_report(
     return _HTML_TEMPLATE.format(
         timestamp=_html.escape(timestamp),
         csv_path=_html.escape(str(csv_path)),
-        sample_rows=f"{int(sample_rows):,}" if str(sample_rows).isdigit() else str(sample_rows),
+        sample_description=_html.escape(sample_description),
         task_count=len(task_results),
         kpi_cards="\n".join(cards),
         nav_items="\n".join(nav_items),
@@ -427,7 +430,7 @@ _HTML_TEMPLATE = """\
       <div class="run-meta">
         <span>🗓 {timestamp}</span>
         <span>📁 <code>{csv_path}</code></span>
-        <span>🔢 {sample_rows} rows sampled</span>
+        <span>🔢 Sample: {sample_description}</span>
         <span>✅ {task_count} tasks</span>
       </div>
     </header>

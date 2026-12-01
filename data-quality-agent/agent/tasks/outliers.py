@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 from agent.tasks.dtypes import is_text_dtype
 from knowledge.knowledge_base import (
@@ -205,7 +206,6 @@ class OutliersTask(BaseTask):
         dd_cfg = ctx.config.get("data_dictionary", {})
 
         csv_path = (ctx.base_dir / dd_cfg["csv_path"]).resolve()
-        sample_rows = int(dd_cfg.get("sample_rows", 50_000))
         iqr_multiplier = float(cfg.get("iqr_multiplier", 1.5))
         zscore_threshold = float(cfg.get("zscore_threshold", 3.0))
         min_non_null = int(cfg.get("min_non_null_rows", 30))
@@ -221,11 +221,12 @@ class OutliersTask(BaseTask):
         ).resolve()
 
         if ctx.sample_df is not None:
-            df = ctx.sample_df
+            df, sample_info = ctx.sample_df, ctx.sampling
         else:
             if not csv_path.is_file():
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
-            df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
+            df, sample_info = load_sample(csv_path, ctx.config)
+        sample_desc = describe_sample(sample_info, df)
 
         kb = KnowledgeBase.from_config(kb_path, ctx.config)
         findings: list[dict[str, Any]] = []
@@ -340,7 +341,7 @@ class OutliersTask(BaseTask):
         report_path.write_text(
             _render_report(
                 csv_path=csv_path,
-                sample_rows=sample_rows,
+                sample_desc=sample_desc,
                 iqr_multiplier=iqr_multiplier,
                 zscore_threshold=zscore_threshold,
                 min_non_null=min_non_null,
@@ -379,7 +380,7 @@ class OutliersTask(BaseTask):
 def _render_report(
     *,
     csv_path: Path,
-    sample_rows: int,
+    sample_desc: str,
     iqr_multiplier: float,
     zscore_threshold: float,
     min_non_null: int,
@@ -394,7 +395,7 @@ def _render_report(
         "# Outliers quality report",
         "",
         f"- **CSV:** `{csv_path}`",
-        f"- **Sample rows:** {sample_rows:,}",
+        f"- **Sample:** {sample_desc}",
         f"- **IQR multiplier:** {iqr_multiplier} (fences: Q1 − {iqr_multiplier}×IQR, Q3 + {iqr_multiplier}×IQR)",
         f"- **Z-score threshold:** ±{zscore_threshold}",
         f"- **Min non-null rows to evaluate:** {min_non_null}",

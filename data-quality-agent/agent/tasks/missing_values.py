@@ -6,6 +6,7 @@ from typing import Any
 
 import pandas as pd
 
+from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
@@ -27,7 +28,6 @@ class MissingValuesTask(BaseTask):
         dd_cfg = ctx.config.get("data_dictionary", {})
 
         csv_path = (ctx.base_dir / dd_cfg["csv_path"]).resolve()
-        sample_rows = int(dd_cfg.get("sample_rows", 50_000))
         high_null_threshold = float(cfg.get("high_null_threshold", 0.50))
         always_null_threshold = float(cfg.get("always_null_threshold", 1.00))
         reports_dir = (ctx.base_dir / cfg.get("reports_dir", "outputs/reports")).resolve()
@@ -36,11 +36,12 @@ class MissingValuesTask(BaseTask):
         ).resolve()
 
         if ctx.sample_df is not None:
-            df = ctx.sample_df
+            df, sample_info = ctx.sample_df, ctx.sampling
         else:
             if not csv_path.is_file():
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
-            df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
+            df, sample_info = load_sample(csv_path, ctx.config)
+        sample_desc = describe_sample(sample_info, df)
 
         kb = KnowledgeBase.from_config(kb_path, ctx.config)
         total_rows = len(df)
@@ -93,7 +94,7 @@ class MissingValuesTask(BaseTask):
         report_path.write_text(
             _render_report(
                 csv_path=csv_path,
-                sample_rows=sample_rows,
+                sample_desc=sample_desc,
                 high_null_threshold=high_null_threshold,
                 always_null_threshold=always_null_threshold,
                 null_profile=sorted(null_profile, key=lambda row: row["null_rate"], reverse=True),
@@ -127,7 +128,7 @@ class MissingValuesTask(BaseTask):
 def _render_report(
     *,
     csv_path: Path,
-    sample_rows: int,
+    sample_desc: str,
     high_null_threshold: float,
     always_null_threshold: float,
     null_profile: list[dict[str, Any]],
@@ -139,7 +140,7 @@ def _render_report(
         "# Missing values quality report",
         "",
         f"- **CSV:** `{csv_path}`",
-        f"- **Sample rows:** {sample_rows}",
+        f"- **Sample:** {sample_desc}",
         f"- **High-null threshold:** {high_null_threshold:.0%}",
         f"- **Always-null threshold:** {always_null_threshold:.0%}",
         "",
