@@ -8,8 +8,13 @@ from __future__ import annotations
 import pandas as pd
 
 from agent.report.html_report import _card_metrics
+from agent.tasks.categorical_cleaning import CategoricalCleaningTask
 from agent.tasks.data_dictionary import DataDictionaryTask
+from agent.tasks.data_types import DataTypesTask
+from agent.tasks.impossible_values import ImpossibleValuesTask
+from agent.tasks.invalid_entries import InvalidEntriesTask
 from agent.tasks.missing_values import MissingValuesTask
+from agent.tasks.outliers import OutliersTask
 from tests.test_suppression_end_to_end import accept, amounts, env, run, with_nulls  # noqa: F401
 
 
@@ -37,19 +42,34 @@ def test_card_shows_findings_that_got_worse(env):
     assert status == "warn"
 
 
-def test_card_keys_exist_in_every_task_summary():
-    """Every key a card reads must be one the task emits (CI-config run)."""
-    import inspect
-    import re
+TASKS = {
+    "data_dictionary": DataDictionaryTask,
+    "missing_values": MissingValuesTask,
+    "data_types": DataTypesTask,
+    "impossible_values": ImpossibleValuesTask,
+    "invalid_entries": InvalidEntriesTask,
+    "outliers": OutliersTask,
+    "categorical_cleaning": CategoricalCleaningTask,
+}
 
-    import agent.report.html_report as html
 
-    source = inspect.getsource(html._card_metrics)
-    keys = set(re.findall(r'f\.get\("(\w+)"', source))
-    emitted = set()
-    for mod in ("data_dictionary", "missing_values", "data_types", "impossible_values",
-                "invalid_entries", "outliers", "categorical_cleaning"):
-        text = inspect.getsource(__import__(f"agent.tasks.{mod}", fromlist=["_"]))
-        emitted |= set(re.findall(r'"(\w+)":', text))
-    missing = sorted(keys - emitted)
-    assert not missing, f"cards read keys no task emits: {missing}"
+def test_every_card_metric_reads_a_real_summary_key(env):
+    """Run each real task, set every key of its actual summary to a sentinel,
+    and check no card metric falls back to 0 — i.e. reads a key that exists."""
+    env["config"].update({
+        "data_types": {"reports_dir": env["config"]["missing_values"]["reports_dir"]},
+        "invalid_entries": {**env["config"]["missing_values"], "rules": []},
+        "outliers": {**env["config"]["missing_values"], "min_non_null_rows": 5},
+    })
+    df = pd.DataFrame({
+        "amount": ["12"] * 20,
+        "notes": [None] * 15 + ["x"] * 5,
+        "score": list(range(20)),
+        "channel": ["Email", "email"] * 10,
+    })
+    for name, cls in TASKS.items():
+        result = run(cls(), env, df)
+        sentinel = {key: 7 for key in result.findings}
+        metrics, _ = _card_metrics(name, sentinel, True)
+        zeros = [label for label, value in metrics if value == 0]
+        assert not zeros, f"{name} card reads keys its summary lacks: {zeros}"
