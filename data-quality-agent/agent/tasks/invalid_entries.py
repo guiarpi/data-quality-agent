@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -66,6 +67,21 @@ def _string_columns(df: pd.DataFrame) -> list[str]:
 # Rule evaluators
 # ---------------------------------------------------------------------------
 
+def _as_text(series: pd.Series) -> pd.Series:
+    """Render non-null values as the text a rule should compare.
+
+    A code column with blanks (ZIPs, IDs) is read as float, so a plain
+    astype(str) turns 11236 into "11236.0" and every value fails a pattern or
+    enum rule. Whole-number floats are rendered without the ".0"; NaN and
+    infinity are never passed to int().
+    """
+    if pd.api.types.is_float_dtype(series):
+        def fmt(v: float) -> str:
+            return str(int(v)) if math.isfinite(v) and float(v).is_integer() else str(v)
+        return series.map(fmt)
+    return series.astype(str)
+
+
 def _eval_enum(df: pd.DataFrame, rule: dict[str, Any]) -> dict[str, Any] | None:
     """Check that non-null values in a column belong to an allowed set.
 
@@ -91,9 +107,9 @@ def _eval_enum(df: pd.DataFrame, rule: dict[str, Any]) -> dict[str, Any] | None:
         else set(allowed_raw)
     )
 
-    as_str = series.astype(str)
+    as_str = _as_text(series)
     check = as_str.str.casefold() if case_insensitive else as_str
-    violated = series[~check.isin(allowed_set)]
+    violated = as_str[~check.isin(allowed_set)]
     return _build_result(rule, col, violated, len(series), "enum")
 
 
@@ -109,7 +125,7 @@ def _eval_pattern(df: pd.DataFrame, rule: dict[str, Any]) -> dict[str, Any] | No
     if not _col_present(df, col):
         return None
 
-    series = _get_col(df, col).dropna().astype(str)
+    series = _as_text(_get_col(df, col).dropna())
     if series.empty:
         return None
 
