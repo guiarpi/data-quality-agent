@@ -1,0 +1,107 @@
+# CLAUDE.md — Data Quality Agent
+
+Project rules and context for Claude Code. Read this before changing anything.
+
+## What this is
+
+A dataset-agnostic Python agent that validates a CSV against a Markdown data
+dictionary using seven checks, with a human review loop whose decisions are
+stored in a knowledge base so confirmed false positives are suppressed on later
+runs.
+
+## Layout — the doubled path is intentional
+
+```
+data-quality-agent/              ← repo root (README, QUICKSTART, CASE_STUDY, examples/)
+└── data-quality-agent/          ← Python package root — RUN ALL COMMANDS FROM HERE
+    ├── agent/runner.py          ← CLI entry point; tasks registered in TASK_FACTORIES
+    ├── agent/tasks/             ← one BaseTask subclass per check
+    ├── agent/report/            ← HTML dashboard
+    ├── agent/review/            ← interactive review loop
+    ├── knowledge/               ← KnowledgeBase (learnings.json)
+    ├── ci/                      ← synthetic data generator, CI config, quality gate
+    └── roadmap/                 ← design docs and the backlog
+```
+
+Running from the repo root fails with `ModuleNotFoundError: No module named 'agent'`.
+
+## Commands (from the inner `data-quality-agent/` directory)
+
+```bash
+pip install -r requirements.txt
+python ci/generate_ci_data.py                                  # seeded synthetic CSV
+python -m agent.runner --config ci/ci_agent_config.yaml        # all 7 tasks
+python ci/quality_gate.py                                      # CI thresholds
+python -m agent.runner --config ../examples/nyc311/agent_config.yaml   # real data (needs nyc311.csv)
+```
+
+A healthy run: 7/7 tasks complete, zero warnings with `python -W always`, the
+quality gate exits 0, and an HTML dashboard is written.
+
+## Architecture
+
+- Every check implements `BaseTask` (`name`, `run(ctx) -> TaskResult`).
+  `RunContext` carries `base_dir`, `config`, `sample_df`. `TaskResult` carries
+  `ok`, `message`, `findings`, `report_path`, `raw_findings`.
+- New checks: add one class and one entry in `TASK_FACTORIES` in `runner.py`.
+- All behaviour is configured in YAML. Do not hard-code columns, thresholds or
+  paths in Python.
+- Optional dependencies (the `anthropic` package, API keys) must fall back
+  gracefully — they must never be able to break the core pipeline.
+
+## Known pitfalls — already fixed once, do not reintroduce
+
+- `pd.to_datetime` must always use `errors="coerce", format="mixed", utc=True`.
+  Without `utc=True`, mixed UTC offsets give object dtype and `.dt` crashes.
+- `is_numeric_dtype` is true for booleans: check `is_bool_dtype` first.
+- Never call `int()` on a float without guarding NaN and infinity.
+- `runner.py` and `reviewer.py` skip interactive prompts when stdin isn't a
+  terminal. Piping input does not exercise them.
+
+## Backlog
+
+The single source of truth is `data-quality-agent/roadmap/future_enhancements.md`.
+Items have IDs (P0.1, P0.2 … P3.2) and are ordered by priority.
+
+- Work on **one item per session**, in priority order, unless told otherwise.
+- Check its prerequisite column first. If a prerequisite isn't done, stop and say so.
+- When an item is finished, mark it done in both `future_enhancements.md` and the
+  table in `roadmap/README.md`, with the commit hash.
+
+## Keep documentation in sync — these numbers are checked by readers
+
+- `ci/generate_ci_data.py` uses a fixed seed (`SEED = 42`), so its output is
+  identical every run and `QUICKSTART.md` ("What the agent should find", under
+  Step 3) states **exact** findings. Any change to planted data, sampling or a
+  detector that alters those numbers must update that table in the same commit.
+- Changing default sampling (backlog P0.3) also changes `CASE_STUDY.md` figures.
+  Re-run NYC 311 and update them, or note clearly that they came from the older
+  first-rows sample.
+- Never state a number in docs that wasn't produced by an actual run.
+
+## Verification — required before calling an item done
+
+1. All existing tests pass (once a suite exists), and the full CI command
+   sequence above runs cleanly with `python -W always`.
+2. For any change to a detector or the gate: deliberately break the relevant
+   detector, confirm CI or a test now **fails**, then restore it. A check that
+   has never been seen to fail is not trusted.
+3. Report what you ran and the actual output — not "should work".
+
+## Git rules
+
+- One item per branch: `feature/p0-1-ground-truth-gate`. Small commits with
+  descriptive messages.
+- Run `git pull --rebase origin main` before pushing — the owner sometimes edits
+  on GitHub's website.
+- Never force-push. Never rewrite pushed history.
+- Before committing, run `git status` and confirm none of these are staged:
+  `_private/`, any `*.csv`, generated reports (`outputs/reports/*.md|html`,
+  `ci/outputs/reports/*`, `examples/nyc311/reports/*`), `learnings.json` from
+  real runs, `.venv/`.
+- Ask before pushing to `main`.
+
+## Out of scope — do not build
+
+Auto-fixing findings, a web UI, streaming validation. See the "Explicitly out of
+scope" section of the backlog for the reasoning.
