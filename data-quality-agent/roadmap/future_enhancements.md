@@ -1,0 +1,586 @@
+# Future Enhancements
+
+**Status:** Backlog — none of these are in progress.
+
+All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
+dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
+captures the next steps, ordered by priority, each scoped with subtasks, effort,
+impact and expected outcome so any item can be picked up cold.
+
+Estimates are in focused working hours, assuming familiarity with the
+`BaseTask` / `RunContext` / `TaskResult` architecture.
+
+> **Revision note.** This version reorders the backlog after a review found that
+> the agent can be **silently wrong**: a deliberately broken build still passed
+> CI (see [P0.1](#p01--ground-truth-manifest-and-two-sided-quality-gate)). Three
+> correctness issues now come first, and the test strategy has been expanded
+> from unit tests alone into a full approach to testing an agent.
+
+---
+
+## How priority is assigned
+
+| Tier | Meaning | Rule of thumb |
+|---|---|---|
+| **P0** | The agent can produce wrong results without anyone noticing | Fix before trusting any new finding |
+| **P1** | The test foundation that makes every later change safe | Do before adding capability |
+| **P2** | New capability with high analytical value | Do once P0–P1 are in place |
+| **P3** | Large bets with high effort or high risk | Do last, only with P1 complete |
+
+## Priority overview
+
+| ID | Enhancement | Effort | Impact | Risk | Prerequisite |
+|---|---|---|---|---|---|
+| **P0.1** | Ground-truth manifest and two-sided quality gate | 3–4 h | **Critical** | Low | — |
+| **P0.2** | Make suppression react when a problem gets worse | 3–4 h | **Critical** | Medium | — |
+| **P0.3** | Representative sampling | 3–4 h | High | Low | — |
+| **P1.1** | Core test suite: unit, clean-data precision, property-based | 6–8 h | High | Low | P0.1 |
+| **P1.2** | Learning-loop tests and file-based review | 4–6 h | High | Medium | — |
+| **P1.3** | Mutation testing in CI | 2–3 h | Medium | Low | P0.1, P1.1 |
+| **P1.4** | LLM component: injectable client, contract tests, eval set | 3–4 h | Medium | Low | — |
+| **P2.1** | Machine-readable (JSON) report output | 2–3 h | Medium | Low | — |
+| **P2.2** | Trend tracking across runs | 5–7 h | High | Medium | P2.1 |
+| **P2.3** | Duplicate row detection | 3–4 h | Medium | Low | P1.1 |
+| **P2.4** | Referential integrity across files | 6–8 h | High | Medium | P1.1 |
+| **P3.1** | LLM rule suggestion from the data dictionary | 4–6 h | Medium | Medium | P1.4 |
+| **P3.2** | Warehouse-native execution | 15–20 h | High | High | P1.1, P1.3 |
+
+| Tier | Total effort |
+|---|---|
+| P0 | 9–12 h |
+| P1 | 15–21 h |
+| P2 | 16–22 h |
+| P3 | 19–26 h |
+| **All** | **59–81 h** |
+
+**Recommended sequence:** work strictly top to bottom. P0 is about a day and a
+half and makes every existing finding trustworthy. P1 makes it safe to change the code.
+P2 and P3 add capability on top of a foundation that can now detect its own
+regressions.
+
+---
+
+# P0 — The agent can be silently wrong
+
+These three items all share one property: today, the agent can give a wrong
+answer and nothing in the project would flag it.
+
+## P0.1 — Ground-truth manifest and two-sided quality gate
+
+**Effort:** 3–4 h · **Impact:** Critical · **Risk:** Low · **Prerequisite:** none
+
+### Goal
+
+Make CI fail when a detector stops finding what it should, not only when it
+finds too much.
+
+### Evidence
+
+Every rule in `ci/quality_gate.py` is an upper bound (`≤ 20`, `≤ 5`, `= 0`,
+`= 0`). It limits how much the agent may find but never requires it to find
+anything.
+
+This was tested directly. Case-variant detection, fuzzy matching and range
+checks were deliberately broken to return nothing, and CI was run on the
+synthetic data — which contains `Email` / `email` / `EMAIL` on purpose. The
+categorical task reported **0 case variants**, and the gate printed
+**"4 checks, 0 failure(s)"**. The project's headline feature can break entirely
+while CI stays green.
+
+The root cause is that `ci/generate_ci_data.py` plants defects but records
+nowhere *which* defects it planted, so no test can compare what was found with
+what should have been found.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Make `generate_ci_data.py` write `ci/outputs/planted.json` alongside the CSV, listing every planted defect: task, column, defect type, expected values (e.g. `categorical_cleaning` · `CHANNEL` · case variants · `["Email","email","EMAIL"]`) | 45 min |
+| Plant at least one defect for **every** task, including those with none today — `impossible_values` and `invalid_entries` currently report zero violations on CI data, so a broken detector is indistinguishable from a working one | 45 min |
+| Add `ci/check_recall.py`: run the agent, compare findings with the manifest, fail on any planted defect not detected | 45 min |
+| Add lower bounds to `quality_gate.py` alongside the existing upper bounds | 20 min |
+| Fix the stale comment in `quality_gate.py` ("Allow up to 5" while the value is `20`) | 5 min |
+| Add the recall step to `.github/workflows/data_quality.yml` | 15 min |
+| **Acceptance check:** repeat the sabotage — break each detector in turn and confirm CI now fails each time | 20 min |
+
+### Expected outcome
+
+CI checks the agent's behaviour, not just that it runs. A detector that silently
+stops working turns the build red, and the failure names the planted defect that
+was missed.
+
+---
+
+## P0.2 — Make suppression react when a problem gets worse
+
+**Effort:** 3–4 h · **Impact:** Critical · **Risk:** Medium · **Prerequisite:** none
+
+### Goal
+
+Stop the knowledge base from hiding problems that have become worse since a
+human reviewed them.
+
+### Evidence
+
+`KnowledgeBase.is_false_positive(column, issue_type)` takes only those two
+arguments, and `add_learning` stores only `column_name`, `issue_type`, a note
+and a timestamp. Nothing records *how bad the problem was* when it was accepted.
+
+So if a reviewer accepts `vehicle_type` as legitimately high-null at 95%, it stays
+silent at 100%. If they accept 3 low-frequency agency codes, it stays silent at 30.
+The learning loop is the project's central promise — "each run gets quieter" —
+but as built, it can also make a run quieter while the data gets worse. That is
+the opposite of its purpose.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Extend the learning record with `observed_value` (null rate, violation count, distinct count — whichever the issue type uses) and `tolerance` | 30 min |
+| Pass the current magnitude into `is_false_positive`; suppress only when it is within the accepted value plus tolerance | 45 min |
+| When a suppressed finding exceeds tolerance, raise it again as **"previously accepted, now worse"**, showing both values | 45 min |
+| Optional expiry: `review_after_days`, after which a learning is shown for re-review | 30 min |
+| Default tolerance per issue type in config (e.g. +10 percentage points for null rate) | 20 min |
+| Migrate existing `learnings.json` files: missing `observed_value` keeps today's behaviour, so nothing breaks | 30 min |
+| Show "previously accepted, now worse" findings in the Markdown reports and HTML dashboard | 30 min |
+
+### Expected outcome
+
+Accepting a finding means "this is fine *at this level*", not "never mention
+this again". Run N+1 stays quiet about everything reviewed — unless it has
+meaningfully worsened, in which case it comes back, clearly labelled.
+
+### Risk note
+
+This changes the knowledge-base data format, which is why it is rated medium
+risk. The migration subtask keeps existing learnings readable.
+
+---
+
+## P0.3 — Representative sampling
+
+**Effort:** 3–4 h · **Impact:** High · **Risk:** Low · **Prerequisite:** none
+
+### Goal
+
+Analyse a sample that represents the whole file, not just its first rows.
+
+### Evidence
+
+The "sample" is `pd.read_csv(nrows=50_000)` — the top of the file. Any file
+sorted by date, ID or region produces a skewed sample. For NYC 311 the API
+returns the newest records first, so the published case study covers roughly a
+single day.
+
+The 20.4% timestamp-truncation finding is real, but on this evidence it may only
+be true of that day, and the case study's figures are less general than they
+read.
+
+The read also happens in **eight places** — `runner.py:164` plus a fallback in
+every task — and `data_dictionary.py:152` always re-reads the CSV itself rather
+than using the frame the runner already loaded.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Add `sampling.method` to config: `head` (current behaviour), `random` (default), `stratified` | 15 min |
+| Random sampling with a fixed `sampling.seed` so runs are reproducible, reading in chunks so large files never load in full | 45 min |
+| Stratified option: sample evenly across a configured column (e.g. `created_date` month) | 45 min |
+| Move all reading into a single `load_sample()` helper; remove the seven per-task copies | 30 min |
+| Make `data_dictionary.py` use `ctx.sample_df` like the other tasks | 15 min |
+| Record the method, seed and row count in every report header | 15 min |
+| Re-run the NYC 311 case study with random sampling and update `CASE_STUDY.md` if the figures change | 30 min |
+
+### Expected outcome
+
+Findings describe the dataset, not its first page. Every report states how it
+was sampled, so figures can be reproduced and their limits are visible.
+
+---
+
+# P1 — Test foundation
+
+The P0 items make the agent's current output trustworthy. P1 makes it safe to
+change the code without losing that.
+
+## P1.1 — Core test suite: unit, clean-data precision, property-based
+
+**Effort:** 6–8 h · **Impact:** High · **Risk:** Low · **Prerequisite:** P0.1
+
+### Goal
+
+Pinpoint failures to a single function, prove the agent doesn't invent
+problems, and catch crashes automatically.
+
+### Why it matters
+
+P0.1 checks that planted defects are *found*. That alone doesn't show the agent
+avoids flagging things that are fine, and an end-to-end failure doesn't say
+which component broke. The two crashes found before release — the `.dt` accessor
+error on mixed-timezone dates and `OverflowError` on `int(float('inf'))` — came
+from a hand-built fixture that was never committed, so it protects nothing today.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Add `pytest` and `hypothesis` to a new `requirements-dev.txt`; create `tests/` and `conftest.py` | 30 min |
+| Commit the adversarial fixtures as shared test data: mixed date formats, mixed UTC offsets, all-null, boolean, unicode, `1e308`, embedded commas and quotes | 45 min |
+| **Precision test:** a clean, correct fixture with a matching dictionary must produce zero findings (or stay within an agreed small budget) | 45 min |
+| Unit tests for `data_dictionary`: coverage gaps, dictionary-only variables, each of the four type checks, unmappable type | 45 min |
+| Unit tests for `missing_values` and `data_types`: null-rate maths and each branch of `_infer_semantic_type` | 45 min |
+| Unit tests for `impossible_values`: all three rule types, missing-column skip, `min_violation_rate` boundary | 30 min |
+| Unit tests for `invalid_entries`: enum case sensitivity, regex, placeholder list, whitespace variants | 30 min |
+| Unit tests for `outliers`: IQR and Z-score disagreeing, `_fmt` on inf/nan, boolean-column skip, temporal range | 30 min |
+| Unit tests for `categorical_cleaning`: case grouping, similarity threshold boundary, low-frequency cutoff | 30 min |
+| **Property-based tests:** `hypothesis` generates random messy DataFrames; every task must finish without raising | 1 h |
+| Add a `pytest` step to CI before the agent run | 15 min |
+
+### Expected outcome
+
+`pytest` runs in seconds and names the function that broke. A clean dataset
+provably produces no false alarms. Crash-inducing inputs are found by generated
+data rather than by luck.
+
+---
+
+## P1.2 — Learning-loop tests and file-based review
+
+**Effort:** 4–6 h · **Impact:** High · **Risk:** Medium · **Prerequisite:** none
+
+### Goal
+
+Test the "gets quieter each run" promise automatically, and allow review without
+a terminal.
+
+### Evidence
+
+The review loop is the project's core idea and has **zero automated coverage**.
+`reviewer.py` collects decisions through five `input()` calls, and
+`reviewer.py:313` skips the loop entirely when there's no terminal — so CI never
+runs it.
+
+The same design ties review to one person sitting at a terminal. There's no
+record of who accepted what, and no way to review asynchronously.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Put decision collection behind an interface (`ReviewSource`) with a terminal implementation that keeps today's behaviour | 1 h |
+| Add a file implementation: the agent writes pending findings to `pending_review.yaml`; the reviewer marks each `accept` / `reject` with a note; the next run applies the decisions | 1.5 h |
+| Add a scripted implementation for tests that returns decisions supplied in code | 20 min |
+| **Learning-loop test:** run once, accept a chosen subset, run again; assert exactly that subset is suppressed and nothing else | 45 min |
+| **Isolation test:** accepting one finding on a column must not suppress a *different* issue type on the same column | 20 min |
+| **Interaction with P0.2:** an accepted finding that worsens beyond tolerance must reappear | 20 min |
+| Document the file-based workflow in `QUICKSTART.md` | 20 min |
+
+### Expected outcome
+
+The central claim is proven on every commit. Review decisions can go through a
+pull request — visible, attributed and reversible — which fits the project's
+"settings live in config, not code" principle better than terminal prompts.
+
+---
+
+## P1.3 — Mutation testing in CI
+
+**Effort:** 2–3 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** P0.1, P1.1
+
+### Goal
+
+Automatically check that the tests themselves would catch a broken detector.
+
+### Why it matters
+
+This automates the sabotage experiment from P0.1. A mutation tool makes small
+changes to the code — flips a comparison, returns early, changes a threshold —
+and reruns the tests. A change that no test notices shows a test with no value.
+It is the most direct answer to "how do you know your tests work?"
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Add `mutmut`; limit it to `agent/tasks/` and `knowledge/` | 30 min |
+| Run it, triage the surviving changes, add tests to catch the meaningful ones | 1–1.5 h |
+| Set a minimum mutation score and run it nightly rather than on every push (it is slow) | 30 min |
+
+### Expected outcome
+
+A measured mutation score, and confidence that a silently broken detector would
+fail a test rather than reach `main`.
+
+---
+
+## P1.4 — LLM component: injectable client, contract tests, eval set
+
+**Effort:** 3–4 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** none
+
+### Goal
+
+Test the optional LLM deduplication without network access, and measure whether
+its judgments are sensible.
+
+### Evidence
+
+`llm_dedup.py:103` creates the `anthropic.Anthropic` client inside the function,
+so it cannot be swapped for a fake. The only testing so far has been the
+fallback when no key is present. The parsing of model responses, error handling
+and judgment quality are all untested.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Accept the client as a parameter, defaulting to the real one | 20 min |
+| **Contract tests** with a fake client: valid response; malformed JSON; a verdict outside `same` / `different` / `uncertain`; timeout; refusal; partial batch failure. Each must fall back cleanly, never crash | 1 h |
+| **Labelled eval set:** around 40 label pairs marked same / different by a human, with dictionary context, including deliberately hard cases | 1 h |
+| `ci/eval_llm_dedup.py` reports agreement with the labels; run on demand, not on every commit, because it costs money and results vary between runs | 45 min |
+| Record the model version and agreement score in the eval output so changes between models are visible | 15 min |
+
+### Expected outcome
+
+The LLM path is covered by fast, free tests on every commit, plus an on-demand
+quality score that shows whether a prompt or model change helped or hurt.
+
+---
+
+# P2 — High-value capability
+
+## P2.1 — Machine-readable (JSON) report output
+
+**Effort:** 2–3 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** none
+
+### Goal
+
+Write a structured JSON file alongside each Markdown report.
+
+### Why it matters
+
+Every task already returns `raw_findings` in its `TaskResult`, but the data is
+thrown away after rendering. Anything that consumes findings — the quality gate,
+trend tracking, a BI feed — has to regex-parse Markdown tables. That brittleness
+is documented: the gate's patterns once matched nothing and it passed while
+checking nothing.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Define a stable schema: run timestamp, config hash, sampling method and seed, per-task findings, suppression counts | 30 min |
+| Add `json_output.enabled` to config (default `true`) | 15 min |
+| Write `agent/report/json_report.py` serialising the existing `task_results_ordered` | 45 min |
+| Hook it into `runner.py` next to the HTML dashboard | 20 min |
+| Custom encoder for numpy types, `NaN` and `Timestamp` | 30 min |
+| Move `quality_gate.py` and `check_recall.py` (P0.1) from regex to JSON | 30 min |
+
+### Expected outcome
+
+`data_quality_run_YYYYMMDD_HHMMSS.json` per run, and a quality gate that reads
+values exactly instead of pattern-matching text.
+
+---
+
+## P2.2 — Trend tracking across runs
+
+**Effort:** 5–7 h · **Impact:** High · **Risk:** Medium · **Prerequisite:** P2.1
+
+### Goal
+
+Compare each run with previous runs and report what changed.
+
+### Why it matters
+
+Today the tool answers "is this dataset bad?" but not "is it getting worse?" —
+and the second question is what prompts action. "Null rate on `agent_id` tripled
+since Tuesday" catches upstream pipeline breakages that fixed thresholds miss.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Load the most recent N JSON runs from `reports_dir` | 45 min |
+| Define comparable metrics per task (null rate, violation count, distinct count, outlier rate) | 45 min |
+| Compute changes: absolute and relative, plus new and resolved findings | 1.5 h |
+| Configurable alert thresholds (e.g. flag a relative change above 50%) | 45 min |
+| "Changes since last run" section in the Markdown reports | 1 h |
+| Small trend charts in the HTML dashboard as inline SVG — no external scripts, keeping the file self-contained | 1.5 h |
+| Handle columns that appear or disappear between runs | 45 min |
+
+### Expected outcome
+
+Each report shows what changed since the last run, and gate rules can target
+changes as well as fixed values. A deteriorating pipeline is visible before it
+crosses a fixed threshold.
+
+---
+
+## P2.3 — Duplicate row detection
+
+**Effort:** 3–4 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** P1.1
+
+### Goal
+
+An eighth task detecting exact and near-duplicate rows.
+
+### Why it matters
+
+Duplicates inflate every count and average downstream, and all seven existing
+checks work column by column, so none can see them. As the cheapest new task, it
+also tests the claim that adding a check takes one class and one registry entry.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Create `agent/tasks/duplicate_rows.py` implementing `BaseTask` | 20 min |
+| Exact duplicates across all columns | 20 min |
+| Key-based duplicates on configured columns (the same entity recorded twice with differing metadata) | 40 min |
+| Near-duplicates: compare normalised rows (lowercased, trimmed, punctuation removed) | 1 h |
+| Report: counts, rates, sample groups with the differing columns highlighted | 45 min |
+| Knowledge-base suppression keyed on the duplicate signature | 20 min |
+| Register in `runner.py`, add config, and add planted duplicates to the P0.1 manifest | 20 min |
+
+### Expected outcome
+
+An eighth report, covered by recall tests from the start. On NYC 311, expected to
+find requests submitted twice within seconds.
+
+---
+
+## P2.4 — Referential integrity across files
+
+**Effort:** 6–8 h · **Impact:** High · **Risk:** Medium · **Prerequisite:** P1.1
+
+### Goal
+
+Check foreign-key relationships between multiple CSVs.
+
+### Why it matters
+
+The largest functional gap. Real datasets arrive as related extracts — contacts
+and agents, orders and customers — and orphaned keys are among the most damaging
+defects, because joins silently drop rows instead of erroring.
+
+### Architectural note
+
+This needs a change to the core, not just a new task. `RunContext` holds one
+`sample_df` and `runner.py` loads one CSV. Supporting several files means
+extending both while every existing task keeps working — the reason the test
+suite is a prerequisite.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Extend `RunContext` with `frames: dict[str, DataFrame]`, keeping `sample_df` as the primary for compatibility | 1 h |
+| Add a `datasets:` config section mapping names to paths and dictionaries | 45 min |
+| Load all configured datasets in `runner.py`, keeping single-file behaviour unchanged | 1 h |
+| Confirm all existing tests still pass against the new context | 45 min |
+| Create `agent/tasks/referential_integrity.py` | 20 min |
+| Orphan detection: child keys missing from the parent | 1 h |
+| Cardinality checks: declared one-to-many relationships that hold many-to-many data | 1 h |
+| Null foreign keys: distinguish legitimately optional from broken | 30 min |
+| Report and knowledge-base suppression keyed on the relationship | 1 h |
+
+### Expected outcome
+
+A `datasets:` block declaring relationships, and a report quantifying orphaned
+keys for each. The agent moves from validating single tables to validating a
+schema.
+
+---
+
+# P3 — Larger bets
+
+## P3.1 — LLM rule suggestion from the data dictionary
+
+**Effort:** 4–6 h · **Impact:** Medium · **Risk:** Medium · **Prerequisite:** P1.4
+
+### Goal
+
+Propose `impossible_values` and `invalid_entries` rules by reading the data
+dictionary, for a human to approve.
+
+### Why it matters
+
+The dictionary already says NPS is 0–10 and channel is one of four values.
+Copying that into YAML by hand is duplicated effort and the main friction when
+onboarding a dataset.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Extract ranges, allowed values and format hints from definition text | 1 h |
+| Prompt design: dictionary rows in, proposed YAML rules out, each with a confidence score | 1 h |
+| New command `python -m agent.suggest_rules --config ...` | 45 min |
+| Write proposals to `suggested_rules_<timestamp>.yaml` — never merged automatically | 30 min |
+| Dry-run mode: show what each proposed rule would flag before it is accepted | 1.5 h |
+| Reuse P1.4's injectable client, and add rule suggestion to the eval set | 30 min |
+
+### Expected outcome
+
+Onboarding becomes: write the dictionary, run the suggester, review and accept.
+Rules are never applied without approval, in line with the surface-don't-auto-fix
+principle.
+
+---
+
+## P3.2 — Warehouse-native execution
+
+**Effort:** 15–20 h · **Impact:** High · **Risk:** High · **Prerequisite:** P1.1, P1.3
+
+### Goal
+
+Run the checks as SQL inside the warehouse instead of on sampled CSV extracts.
+
+### Why it matters
+
+Removes sampling altogether. P0.3 makes samples representative, but they remain
+samples: a defect in 0.01% of a 24-million-row table may not appear in 50,000
+rows. Running in the warehouse means scanning every row of production tables.
+
+### Why it is rated high risk
+
+Seven checks must be rewritten in SQL across dialects. Behaviour will drift in
+subtle ways — null ordering, string comparison rules, percentile definitions —
+unless each SQL check is shown to agree with its pandas version. That is why both
+the test suite and mutation testing are prerequisites.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| `backend:` config (`pandas` \| `snowflake` \| `bigquery` \| `postgres`) | 45 min |
+| Connections via environment variables; never credentials in YAML | 1 h |
+| Put task execution behind a backend interface so each task declares its check once | 2 h |
+| SQL for `missing_values`: null counts per column | 1 h |
+| SQL for `data_types`: cardinality, uniqueness, min / max / mean | 1.5 h |
+| SQL for `impossible_values`: range, date-order and dependency rules | 2 h |
+| SQL for `invalid_entries`: allowed-value lists, regex, placeholders | 1.5 h |
+| SQL for `outliers`: approximate percentiles for IQR, standard deviation for Z-score | 2 h |
+| SQL for `categorical_cleaning`: grouped counts with normalisation; fuzzy matching stays in Python on the list of distinct values | 2 h |
+| Dialect differences: percentile functions, regex syntax, date arithmetic | 2 h |
+| Equivalence tests: each SQL check must agree with its pandas version on the same fixture, and the P0.1 recall tests must pass on every backend | 2 h |
+
+### Expected outcome
+
+`backend: snowflake` runs the full suite against a production table with no row
+limit and the same finding types. pandas remains the default, so CSV workflows
+are unchanged.
+
+---
+
+## Explicitly out of scope
+
+Recorded so these boundaries are decisions rather than oversights:
+
+| Not doing | Reason |
+|---|---|
+| Auto-fixing findings | Breaks the core principle: surface evidence, let a human decide. Merging `"Amend Booking"` into `"Amend a Booking"` may be wrong, and the tool cannot know. |
+| A web UI | The HTML dashboard and file-based review (P1.2) cover the need. A UI adds hosting, accounts and stored state for no analytical gain. |
+| Real-time streaming validation | A different problem with a different architecture. This tool validates datasets, not event streams. |
+| Replacing dbt tests or Great Expectations | Complementary, not competing. This starts from a Markdown dictionary that non-technical stakeholders maintain, and runs before data reaches a warehouse. |

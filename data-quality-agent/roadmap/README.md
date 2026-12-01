@@ -42,7 +42,25 @@ data quality lifecycle:
 
 ## Future enhancements
 
-| Enhancement | Notes |
-| --- | --- |
-| Referential integrity | Foreign key validation across multiple CSV files |
-| Duplicate row detection | Exact and fuzzy row-level deduplication |
+Backlog — none in progress. Each item is scoped with subtasks, effort, impact and
+expected outcome in [`future_enhancements.md`](future_enhancements.md).
+
+| ID | Enhancement | Effort | Impact |
+| --- | --- | --- | --- |
+| **P0.1** | Ground-truth manifest and two-sided quality gate | 3–4 h | Critical |
+| **P0.2** | Make suppression react when a problem gets worse | 3–4 h | Critical |
+| **P0.3** | Representative sampling | 3–4 h | High |
+| P1.1 | Core test suite: unit, clean-data precision, property-based | 6–8 h | High |
+| P1.2 | Learning-loop tests and file-based review | 4–6 h | High |
+| P1.3 | Mutation testing in CI | 2–3 h | Medium |
+| P1.4 | LLM component: injectable client, contract tests, eval set | 3–4 h | Medium |
+| P2.1 | Machine-readable (JSON) report output | 2–3 h | Medium |
+| P2.2 | Trend tracking across runs | 5–7 h | High |
+| P2.3 | Duplicate row detection | 3–4 h | Medium |
+| P2.4 | Referential integrity across files | 6–8 h | High |
+| P3.1 | LLM rule suggestion from dictionary | 4–6 h | Medium |
+| P3.2 | Warehouse-native execution | 15–20 h | High |
+
+**P0 items are correctness fixes:** a review showed the agent can currently be
+wrong without CI noticing. Work top to bottom; see the backlog doc for the
+evidence behind each item and for what is deliberately out of scope.
