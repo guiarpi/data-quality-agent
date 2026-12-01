@@ -13,11 +13,11 @@ flowchart TD
         PARSE["Parse dictionary\nread markdown pipe table"]
         SAMPLE["Sample CSV\n50 000 rows"]
         GAPS["Gap analysis\n① Missing definitions\n   CSV cols with no dict entry\n② Dictionary-only vars\n   dict entries absent from CSV\n③ Type inconsistencies\n   boolean / integer / timestamp / string"]
-        FILTER["Filter via Knowledge Base\nremove known false positives\nannotate confirmed issues\nwith prior human notes"]
+        FILTER["Filter via Knowledge Base\nsuppress false positives within\ntolerance of the accepted level\nre-raise those now worse\nannotate with prior human notes"]
     end
 
     subgraph KB_STORE ["  Knowledge Base  "]
-        KB[("learnings.json\ncolumn · issue_type\nresolution · note\ncreated_at")]
+        KB[("learnings.json\ncolumn · issue_type\nresolution · note\nobserved_value · tolerance\ncreated_at")]
     end
 
     subgraph OUTPUTS ["  Outputs  "]
@@ -79,7 +79,7 @@ flowchart TD
 | Task — Outliers | `agent/tasks/outliers.py` | IQR + Z-score on numeric columns; temporal outliers on timestamps |
 | Task — Categorical Cleaning | `agent/tasks/categorical_cleaning.py` | Case variants, fuzzy near-duplicates (difflib), low-frequency categories |
 | Reviewer | `agent/review/reviewer.py` | Interactive terminal loop, fuzzy suggestions, dictionary fix |
-| Knowledge Base | `knowledge/knowledge_base.py` | Load / save / query learnings.json |
+| Knowledge Base | `knowledge/knowledge_base.py` | Load / save / query learnings.json; `check()` suppresses a false positive only within tolerance of its accepted magnitude |
 | HTML Reporter | `agent/report/html_report.py` | Single self-contained HTML dashboard combining all task reports with KPI cards |
 | LLM Dedup | `agent/tasks/llm_dedup.py` | Optional claude-haiku-4-5 semantic assessment of fuzzy label pairs |
 | CI Data Generator | `ci/generate_ci_data.py` | Synthetic 2,000-row CSV for GitHub Actions runs, plus `planted.json` listing every planted defect |
@@ -94,5 +94,5 @@ flowchart TD
 
 1. **Run** — agent compares CSV against dictionary, filters anything already reviewed, writes report
 2. **Review** — human labels each finding; naming mismatches can fix the dictionary in place
-3. **Learn** — labels persist to `learnings.json`
-4. **Next run** — false positives are silently suppressed; the report shrinks to only what is new or unresolved
+3. **Learn** — labels persist to `learnings.json`, with the finding's magnitude (null rate, violation rate, …) at review time
+4. **Next run** — false positives are suppressed while they stay within tolerance of that magnitude; the report shrinks to only what is new, unresolved, or **previously accepted but now worse** (shown with both values)

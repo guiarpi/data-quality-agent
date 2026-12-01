@@ -74,6 +74,10 @@ Configured in the `missing_values:` block:
 - `reports_dir` — output directory for the missing-values report
 - `knowledge_base_path` — learnings file used for false-positive suppression and notes
 
+Accepted false positives are suppressed only while they stay within the
+accepted level plus a tolerance, configured in the top-level `knowledge_base:`
+block (`tolerance` per issue type, optional `review_after_days`).
+
 ## Layout
 
 - `agent/runner.py` — CLI orchestrator.

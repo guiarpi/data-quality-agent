@@ -145,6 +145,15 @@ python3 ci/quality_gate.py
 
 Expected: `Quality gate: 13 checks, 0 failure(s)` and exit code 0.
 
+**Optional — run the test suite:**
+
+```bash
+pip install -r requirements-dev.txt
+python3 -m pytest
+```
+
+Expected: `33 passed`.
+
 ---
 
 ## Step 4 — Run against real public data
@@ -192,6 +201,14 @@ Against real 311 data the agent typically surfaces:
 That last category is a good illustration of why the review loop exists: those
 columns are not *wrong*, they are conditional. Mark them as false positives once
 and they stay suppressed on every future run.
+
+For findings that have a size — a null rate, a violation rate, a count of
+category variants — accepting one means "this is fine *at this level*". The
+level is saved with your decision, and if a later run finds it meaningfully
+worse (by default, 10 percentage points more nulls or 5 more points of rule
+violations) the finding comes back, labelled **"Previously accepted, now
+worse"** with both values. Tolerances are set in the `knowledge_base:` section
+of the config.
 
 ---
 
