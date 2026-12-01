@@ -72,7 +72,8 @@ Checker = Callable[[dict[str, Any], dict[str, Any]], "tuple[bool, str]"]
 
 def _missing_definition(raw: dict, d: dict) -> tuple[bool, str]:
     found = {_cf(c) for c in raw.get("missing_defs", [])}
-    return _cf(d["column"]) in found, "listed as missing a definition"
+    hit = _cf(d["column"]) in found
+    return hit, "listed as missing a definition" if hit else "not listed as missing a definition"
 
 
 def _type_inconsistency(raw: dict, d: dict) -> tuple[bool, str]:
@@ -82,7 +83,8 @@ def _type_inconsistency(raw: dict, d: dict) -> tuple[bool, str]:
 
 def _always_null(raw: dict, d: dict) -> tuple[bool, str]:
     found = {_cf(c) for c in raw.get("always_null", [])}
-    return _cf(d["column"]) in found, "listed as always-null"
+    hit = _cf(d["column"]) in found
+    return hit, "listed as always-null" if hit else "not listed as always-null"
 
 
 def _high_null(raw: dict, d: dict) -> tuple[bool, str]:
