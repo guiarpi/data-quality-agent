@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** Backlog — none of these are in progress.
+**Status:** P0.1 done (branch `feature/p0-1-ground-truth-gate`, commits `3c4be04`–`0b19adb`). The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -31,7 +31,7 @@ Estimates are in focused working hours, assuming familiarity with the
 
 | ID | Enhancement | Effort | Impact | Risk | Prerequisite |
 |---|---|---|---|---|---|
-| **P0.1** | Ground-truth manifest and two-sided quality gate | 3–4 h | **Critical** | Low | — |
+| ~~**P0.1**~~ | ✅ **Done** (`0b19adb`) — Ground-truth manifest and two-sided quality gate | 3–4 h | **Critical** | Low | — |
 | **P0.2** | Make suppression react when a problem gets worse | 3–4 h | **Critical** | Medium | — |
 | **P0.3** | Representative sampling | 3–4 h | High | Low | — |
 | **P1.1** | Core test suite: unit, clean-data precision, property-based | 6–8 h | High | Low | P0.1 |
@@ -66,6 +66,8 @@ These three items all share one property: today, the agent can give a wrong
 answer and nothing in the project would flag it.
 
 ## P0.1 — Ground-truth manifest and two-sided quality gate
+
+**Status:** ✅ Done — commits `3c4be04`–`0b19adb` on `feature/p0-1-ground-truth-gate`.
 
 **Effort:** 3–4 h · **Impact:** Critical · **Risk:** Low · **Prerequisite:** none
 
@@ -108,6 +110,27 @@ what should have been found.
 CI checks the agent's behaviour, not just that it runs. A detector that silently
 stops working turns the build red, and the failure names the planted defect that
 was missed.
+
+### Result
+
+- `generate_ci_data.py` writes `ci/outputs/planted.json` with 44 known defects
+  covering all seven tasks, including new plants for `impossible_values`,
+  `invalid_entries`, `outliers` and an always-null column.
+- `ci/check_recall.py` runs the tasks and compares their `raw_findings` with the
+  manifest: 44/44 detected.
+- `quality_gate.py` uses (min, max) ranges across 13 metrics. A missing report
+  or unmatched pattern now fails instead of being skipped.
+- Acceptance check: 15 detectors were broken one at a time; CI failed for all
+  15 (recall caught every one; the gate caught 14, as `data_types` has no gate
+  metric).
+- **Found along the way:** `pd.read_csv` converts `N/A`, `NA`, `null`, `None`
+  and similar strings to NaN by default, so the placeholder check can never see
+  the most common placeholders; they are counted as nulls instead. The CI plant
+  uses `TBD` to avoid this. Fixing it changes how every task counts nulls, so
+  it belongs with the single `load_sample()` helper in P0.3.
+- **Not yet covered:** the `date_order` and `not_null_if` impossible-value rule
+  types have no rule in the CI config, so they remain untested. They are a
+  natural fit for P1.1's unit tests.
 
 ---
 
