@@ -31,12 +31,13 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 pip install -r requirements.txt
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 7 tasks
-python ci/quality_gate.py                                      # CI thresholds
+python ci/check_recall.py                                      # every planted defect found
+python ci/quality_gate.py                                      # CI thresholds (min and max)
 python -m agent.runner --config ../examples/nyc311/agent_config.yaml   # real data (needs nyc311.csv)
 ```
 
 A healthy run: 7/7 tasks complete, zero warnings with `python -W always`, the
-quality gate exits 0, and an HTML dashboard is written.
+recall check and quality gate both exit 0, and an HTML dashboard is written.
 
 ## Architecture
 
@@ -54,6 +55,8 @@ quality gate exits 0, and an HTML dashboard is written.
 - `pd.to_datetime` must always use `errors="coerce", format="mixed", utc=True`.
   Without `utc=True`, mixed UTC offsets give object dtype and `.dt` crashes.
 - `is_numeric_dtype` is true for booleans: check `is_bool_dtype` first.
+- Never test `dtype == object` to find text columns: pandas 3 reads text as the
+  `str` dtype, so the check skips them all. Use `agent.tasks.dtypes.is_text_dtype`.
 - Never call `int()` on a float without guarding NaN and infinity.
 - `runner.py` and `reviewer.py` skip interactive prompts when stdin isn't a
   terminal. Piping input does not exercise them.

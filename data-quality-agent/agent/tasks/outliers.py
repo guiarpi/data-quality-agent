@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.dtypes import is_text_dtype
 from knowledge.knowledge_base import KnowledgeBase
 
 _SAMPLE_SIZE = 5
@@ -171,7 +172,7 @@ def _excluded(col: str, exclude_set: set[str]) -> bool:
 def _is_timestamp_col(series: pd.Series) -> bool:
     if pd.api.types.is_datetime64_any_dtype(series):
         return True
-    if series.dtype != object:
+    if not is_text_dtype(series):
         return False
     sample = series.dropna().head(50)
     if sample.empty:

@@ -81,7 +81,11 @@ Expected output:
 
 ```
 Generated 2,000 rows → ci/outputs/contacts_ci.csv
+Wrote 44 planted defects → ci/outputs/planted.json
 ```
+
+`planted.json` is the answer key: every defect the data is known to contain,
+with the task that should find it.
 
 **Run all seven checks:**
 
@@ -107,30 +111,39 @@ every finding from all seven tasks.
 
 ### What the agent should find
 
-The synthetic data has known problems planted in it, so you can confirm the
-agent is working correctly:
+The synthetic data has known problems planted in it, at least one for every
+task, so you can confirm the agent is working correctly:
 
 | Task | What it should report |
 |---|---|
 | `data_dictionary` | 13 columns missing a dictionary definition; 3 type inconsistencies |
-| `missing_values` | 4 high-null columns; 0 always-null |
-| `data_types` | 36 columns profiled and classified by semantic type |
-| `impossible_values` | 0 violations — the generated data respects all 4 rules |
-| `invalid_entries` | 0 rule violations |
-| `outliers` | 0 numeric outliers |
-| `categorical_cleaning` | 3 columns with case variants, 4 with fuzzy near-duplicates |
+| `missing_values` | 37 columns profiled; 4 high-null; 1 always-null (`AGENT_SITE`) |
+| `data_types` | 37 columns profiled and classified by semantic type |
+| `impossible_values` | 3 of 4 rules violated — NPS of 11, CSAT of 0, a negative wait time |
+| `invalid_entries` | 2 rule violations (channel `sms`, month `2024/03`); 1 column with placeholders (`TBD`); 1 with whitespace |
+| `outliers` | 1 numeric column with outliers (`WAIT_TIME_SEC` = 99999); 1 timestamp column with a 1999 date |
+| `categorical_cleaning` | 3 columns with case variants, 4 with fuzzy near-duplicates, 3 with low-frequency categories |
 
 The headline result is `categorical_cleaning`: it should catch that `Email`,
 `email` and `EMAIL` are the same value, and likewise `chat` and `Chat`.
 
-**Optional — run the CI quality gate**, which fails the build when issue counts
-exceed configured thresholds:
+**Optional — run the CI checks.** The recall check confirms the agent found
+every planted defect, naming any it missed:
+
+```bash
+python3 ci/check_recall.py
+```
+
+Expected: `Recall check: 44/44 planted defects detected` and exit code 0.
+
+The quality gate checks each report's totals against a minimum and a maximum,
+so it fails if the agent finds too little as well as too much:
 
 ```bash
 python3 ci/quality_gate.py
 ```
 
-Expected: `Quality gate: 4 checks, 0 failure(s)` and exit code 0.
+Expected: `Quality gate: 13 checks, 0 failure(s)` and exit code 0.
 
 ---
 

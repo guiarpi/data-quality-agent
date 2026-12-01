@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.dtypes import is_text_dtype
 from knowledge.knowledge_base import KnowledgeBase
 
 # ---------------------------------------------------------------------------
@@ -51,8 +52,8 @@ def _get_col(df: pd.DataFrame, col: str) -> pd.Series:
 
 
 def _string_columns(df: pd.DataFrame) -> list[str]:
-    """Return names of object-dtype columns (likely string)."""
-    return [c for c in df.columns if df[c].dtype == object]
+    """Return names of text columns (object or pandas string dtype)."""
+    return [c for c in df.columns if is_text_dtype(df[c])]
 
 
 # ---------------------------------------------------------------------------
