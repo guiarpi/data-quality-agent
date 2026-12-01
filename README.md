@@ -124,14 +124,16 @@ Edit `config/agent_config.yaml`. The file is organised into sections — one per
 |---|---|---|
 | `csv_path` | Path to the CSV file to validate (relative to `data-quality-agent/` or absolute) | — |
 | `dictionary_path` | Path to the markdown data dictionary (pipe table: Variable, Definition, Data Type) | — |
-| `sample_rows` | Rows to read from the CSV — keeps large files tractable | `50000` |
+| `sample_rows` | Rows to sample from the CSV — keeps large files tractable | `50000` |
 | `case_insensitive_column_match` | Match dictionary names to CSV headers ignoring case | `true` |
 | `inconsistency_threshold` | Min fraction of non-null values violating declared type before flagging | `0.05` |
 | `reports_dir` | Output directory for timestamped Markdown + HTML reports | `outputs/reports` |
 | `knowledge_base_path` | Path to the learnings JSON file | `knowledge/learnings.json` |
 
 **Other sections** (all optional — sensible defaults apply if omitted):
-`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `html_report` · `llm_dedup` · `knowledge_base`
+`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `html_report` · `llm_dedup` · `knowledge_base` · `sampling`
+
+**Samples represent the whole file.** `sampling.method` is `random` by default (seeded, read in chunks so large files never load in full), `stratified` to take an equal share per stratum of a column such as `created_date` by month, or `head` for the first rows. Every report header states the method, seed and rows sampled. Only empty cells count as null, so strings like `N/A` reach the placeholder check; list strings in `sampling.na_values` to treat them as null.
 
 **Accepted findings are tied to their size.** A false positive is suppressed only while it stays within the level recorded at review time plus a tolerance (`knowledge_base.tolerance`, e.g. `high_null: 0.10`). If it gets meaningfully worse it is reported again as "previously accepted, now worse", showing both values. An optional `review_after_days` brings accepted findings back for re-review.
 

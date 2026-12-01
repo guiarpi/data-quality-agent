@@ -60,6 +60,9 @@ dashboard is written.
 
 - `pd.to_datetime` must always use `errors="coerce", format="mixed", utc=True`.
   Without `utc=True`, mixed UTC offsets give object dtype and `.dt` crashes.
+- Read CSVs only through `agent.sampling.load_sample`. Plain `pd.read_csv`
+  reads the first rows (skewed for sorted files) and turns `N/A`, `NULL`,
+  `None` into NaN, hiding placeholders. Tasks use `ctx.sample_df`.
 - `is_numeric_dtype` is true for booleans: check `is_bool_dtype` first.
 - Never test `dtype == object` to find text columns: pandas 3 reads text as the
   `str` dtype, so the check skips them all. Use `agent.tasks.dtypes.is_text_dtype`.

@@ -10,20 +10,34 @@ inconsistencies in complaint types, and columns that are almost entirely empty.
 
 ## 1. Download a sample
 
-Pull 50,000 rows via the Socrata API. This returns snake_case headers that match
-the bundled data dictionary exactly:
+Use the bundled script. It picks random 30-minute windows spread over the last
+12 complete months and downloads every request created in each, stopping at
+about 50,000 rows:
 
 ```bash
 cd examples/nyc311
-
-curl -o nyc311.csv \
-  "https://data.cityofnewyork.us/resource/erm2-nwe9.csv?\$limit=50000"
+python download_sample.py
+# or pin the period for a reproducible window choice:
+python download_sample.py --start 2025-12-01 --end 2026-12-01 --seed 42
 ```
 
-Want a specific slice instead? SoQL supports filtering:
+It writes `nyc311.csv` and `nyc311_sample.json`, which records the period, seed
+and every window used. It takes around 10 minutes, one request at a time.
+
+**Why not a single `curl ...?$limit=50000`?** The API returns the newest
+records first, even inside a date filter, so a limited download covers only the
+last few days before it was run. An earlier version of this guide did that; the
+resulting sample spanned 14–19 August 2026, and its findings described those
+days rather than the dataset.
+
+If the script reports a certificate error, `pip install certifi` (or, with
+python.org Python on macOS, run *Install Certificates.command*).
+
+Want a specific slice instead? Pass `--start`/`--end`, or query SoQL directly —
+bearing in mind the newest-first ordering:
 
 ```bash
-# Only 2024 Brooklyn requests
+# Brooklyn requests, newest first
 curl -o nyc311.csv \
   "https://data.cityofnewyork.us/resource/erm2-nwe9.csv?\$limit=50000&\$where=created_date%20between%20'2024-01-01'%20and%20'2024-12-31'&borough=BROOKLYN"
 ```
@@ -70,6 +84,8 @@ as false positives once, and they stay suppressed in
 | `NYC_311_Data_Dictionary.md` | 44 variables with official definitions and types, transcribed from the dataset's published column metadata |
 | `agent_config.yaml` | Paths, plus 5 domain rules and 3 validation rules tuned to this schema |
 | `nyc311.csv` | Your downloaded sample (gitignored — not committed) |
+| `download_sample.py` | Downloads a time-spread random sample (see step 1) |
+| `nyc311_sample.json` | Parameters and windows of your download (gitignored) |
 | `reports/` | Generated Markdown + HTML output |
 
 ## Other datasets worth trying

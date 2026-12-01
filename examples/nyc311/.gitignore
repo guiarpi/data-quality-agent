@@ -6,3 +6,4 @@ nyc311.csv
 reports/*.md
 reports/*.html
 learnings.json
+*.json
