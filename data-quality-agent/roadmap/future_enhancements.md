@@ -123,6 +123,12 @@ was missed.
 - Acceptance check: 15 detectors were broken one at a time; CI failed for all
   15 (recall caught every one; the gate caught 14, as `data_types` has no gate
   metric).
+- **Found by the new recall check on its first GitHub run:** CI installs
+  pandas 3, which reads text columns as the `str` dtype instead of `object`.
+  Three `dtype == object` checks therefore skipped every text column, so
+  categorical cleaning, placeholder and whitespace checks, and temporal outliers
+  found nothing — while `main`'s CI stayed green. Fixed with a shared
+  `is_text_dtype` helper; findings are now identical on pandas 2.2.3 and 3.1.2.
 - **Found along the way:** `pd.read_csv` converts `N/A`, `NA`, `null`, `None`
   and similar strings to NaN by default, so the placeholder check can never see
   the most common placeholders; they are counted as nulls instead. The CI plant

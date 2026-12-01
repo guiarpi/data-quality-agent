@@ -10,6 +10,7 @@ from typing import Any
 import pandas as pd
 
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.dtypes import is_text_dtype
 from agent.tasks.llm_dedup import assess_pairs as _llm_assess_pairs
 from knowledge.knowledge_base import KnowledgeBase
 
@@ -185,7 +186,7 @@ class CategoricalCleaningTask(BaseTask):
                 continue
 
             # Only string-like columns.
-            if df[col].dtype != object:
+            if not is_text_dtype(df[col]):
                 continue
 
             n_distinct = series.nunique()
