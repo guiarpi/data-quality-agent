@@ -6,9 +6,20 @@ the reports are reproducible by following [QUICKSTART.md](QUICKSTART.md).
 
 **Dataset:** [NYC 311 Service Requests from 2010 to Present][nyc311] (asset
 `erm2-nwe9`)
-**Sample:** 50,000 rows, 44 columns, retrieved via the Socrata API
+**Sample:** 50,000 rows drawn at random (seed 42) from 50,099 downloaded by
+[`download_sample.py`](examples/nyc311/download_sample.py): every request
+created in 224 random 30-minute windows between 1 December 2025 and
+1 December 2026, so the sample spans all twelve months and every hour of the
+day. 44 columns, downloaded 1 December 2026.
 **Configuration:** [`examples/nyc311/agent_config.yaml`](examples/nyc311/agent_config.yaml) —
 5 domain rules, 3 validation rules
+
+> **Earlier version of this study.** The first run used the API's default
+> download, which returns the newest records first: its 50,000 rows covered only
+> 14–19 August 2026. Several figures were artefacts of that window — most
+> importantly the headline, which fell from 20.4% to 2.5% on a year-wide
+> sample. See [the headline finding](#the-headline-finding) and
+> [A sample of the newest rows is not a sample](#a-sample-of-the-newest-rows-is-not-a-sample).
 
 ---
 
@@ -16,41 +27,55 @@ the reports are reproducible by following [QUICKSTART.md](QUICKSTART.md).
 
 | Finding | Scale | Why it matters |
 |---|---|---|
-| `resolution_action_updated_date` earlier than `created_date` | 8,751 rows (20.4%) | Resolution timestamps are truncated to midnight upstream. Any resolution-time metric computed on this data is wrong. |
-| `park_facility_name` = `"Unspecified"` | 49,951 rows (100%) | A column that is 0% null and 100% meaningless. |
-| `open_data_channel_type` = `"UNKNOWN"` | 3,948 rows (7.9%) | Channel attribution unreliable for roughly 1 in 12 requests. |
-| `closed_date` earlier than `created_date` | 53 rows (0.2%) | Sub-minute clock discrepancies between systems. |
-| `police_precinct` = `"Unspecified"` | 1,022 rows (2.0%) | Geographic joins will silently drop or misgroup these. |
-| `incident_zip` = `"No"` | 1 row | Free-text contamination in a structured field. |
-| `longitude` outliers | 627 rows by Z-score | Geocoding failures placing incidents outside NYC. |
+| `resolution_action_updated_date` earlier than `created_date` | 1,218 rows (2.5%) | Resolution timestamps truncated to midnight. Concentrated in HPD and in recent records (12.3% in the final week). Resolution-time metrics on recent data are wrong. |
+| `park_facility_name` = `"Unspecified"` / `"N/A"` | 49,985 of 50,000 rows | A column that is 0% null and carries almost no information. |
+| `open_data_channel_type` = `"UNKNOWN"` | 4,232 rows (8.5%) | Channel attribution unreliable for roughly 1 in 12 requests. |
+| Padded street numbers (`EAST   94 STREET`) | 4,451 rows (9.2%) in `incident_address` and `street_name` | Address joins and deduplication on raw strings will miss matches. |
+| `police_precinct` = `"Unspecified"` | 905 rows (1.8%) | Geographic joins will silently drop or misgroup these. |
+| `closed_date` earlier than `created_date` | 21 of 47,466 rows (<0.1%) | Mostly sub-minute clock differences between systems. |
+| `longitude` outliers | 1,833 rows by IQR, 686 by Z-score | The two methods disagree by a factor of almost three; see [Outliers](#other-findings-worth-noting). |
 | Dictionary coverage | 44/44 columns matched | No schema drift between published dictionary and delivered data. |
 
 ---
 
 ## The headline finding
 
-The most consequential result is the 20.4% date-ordering violation.
+The most consequential result is still the date-ordering violation — but its
+size depends entirely on *which* rows you look at.
 
 The rule is simple — a request cannot be *updated* before it was *created* — and
-it fired on 8,751 of 42,940 evaluable rows. Inspecting the samples shows the
-cause immediately:
+it fired on 1,218 of 49,114 evaluable rows (2.5%). The samples show the cause:
 
 ```
-2026-08-18 23:58:19  >  2026-08-18 00:00:00
-2026-08-18 23:55:13  >  2026-08-18 00:00:00
-2026-08-18 23:49:16  >  2026-08-18 00:00:00
+2026-11-20 05:37:16  >  2026-11-20 00:00:00   (HPD)
+2026-06-03 07:50:10  >  2026-06-03 00:00:00   (DOB)
+2026-11-29 01:34:04  >  2026-11-29 00:00:00   (HPD)
 ```
 
 `created_date` carries full precision. `resolution_action_updated_date` is
-truncated to midnight. For any request created after 00:00 on its resolution
-date, the resolution timestamp appears to precede creation.
+often truncated to midnight: 90.1% of the violating resolution timestamps are
+exactly `00:00:00`, and 95.3% fall on the same calendar day as creation. For
+any such request, the resolution appears to precede creation.
+
+It is not spread evenly:
+
+- **By agency.** HPD accounts for 860 of the 1,218 violations (71%) but only 23%
+  of requests; DOB and DSNY account for most of the rest. NYPD, the largest
+  agency (43% of requests), contributes none.
+- **By age.** The rate is 0.7–4.0% for most months, 9.2% for requests created in
+  November 2026 and 12.3% for the final week. Recent, still-open requests carry
+  a date-only resolution stamp far more often than settled ones.
+
+That second point explains the first version of this study, which reported
+**20.4%**. Its sample was the newest five days of data, exactly where the
+problem is most concentrated. The defect is real; its prevalence was overstated
+eightfold by the sample.
 
 **Why this is the interesting kind of bug:** every affected record looks
 complete. Both fields are populated, both are valid dates, nothing is null. A
 completeness check passes. A type check passes. Only a *relational* rule — one
-field compared against another — catches it. And the downstream impact is
-severe: any dashboard reporting average resolution time on this data produces
-plausible-looking numbers that are wrong, and nobody would notice.
+field compared against another — catches it. Any dashboard reporting resolution
+time for recent HPD requests produces plausible-looking numbers that are wrong.
 
 ---
 
@@ -62,24 +87,24 @@ columns:
 | Column | Null rate |
 |---|---|
 | `taxi_company_borough` | 99.9% |
-| `facility_type` | 99.8% |
-| `road_ramp` | 99.8% |
+| `road_ramp` | 99.7% |
 | `bridge_highway_direction` | 99.7% |
-| `due_date` | 99.7% |
-| `bridge_highway_segment` | 99.5% |
+| `due_date` | 99.6% |
 | `bridge_highway_name` | 99.5% |
-| `taxi_pick_up_location` | 98.8% |
-| `vehicle_type` | 95.0% |
-| `descriptor_2` | 69.1% |
+| `bridge_highway_segment` | 99.5% |
+| `taxi_pick_up_location` | 99.0% |
+| `vehicle_type` | 95.5% |
+| `facility_type` | 94.0% |
+| `descriptor_2` | 50.1% |
 
 None of these is a defect. They are *conditional* fields — `vehicle_type` only
 applies to taxi complaints, `bridge_highway_name` only to bridge incidents. A
 tool that reports ten critical issues here is generating noise, and a reviewer
 who sees noise ten runs in a row stops reading the reports.
 
-Set that against `park_facility_name`, which is **0% null and 100%
-`"Unspecified"`**. By null rate it is the healthiest column in the dataset. It
-contains no information whatsoever.
+Set that against `park_facility_name`, which is **0% null, and 49,985 of its
+50,000 values are `"Unspecified"` or `"N/A"`**. By null rate it is the
+healthiest column in the dataset. It contains almost no information.
 
 Two lessons follow:
 
@@ -89,7 +114,7 @@ Two lessons follow:
    knowledge base rather than re-asking every run.
 2. **Placeholder detection is not optional.** Functional nulls disguised as
    values — `"Unspecified"`, `"N/A"`, `"UNKNOWN"`, `"Missing"` — are invisible to
-   null checks and appeared in nine separate columns in this dataset.
+   null checks and appeared in eleven separate columns in this dataset.
 
 ---
 
@@ -102,14 +127,14 @@ should mark as a false positive once, after which it stays suppressed — unless
 the share of failing values later grows beyond the configured tolerance, in
 which case it is raised again as "previously accepted, now worse".
 
-**Categorical inconsistencies.** One column with case/whitespace variants, two
-with fuzzy near-duplicate pairs, and twelve with low-frequency categories. The
-low-frequency findings in `agency` and `agency_name` are mostly legitimate small
-agencies (`OTI`, 3 records; `Office of the Sheriff`, 40 records) rather than
-data-entry errors — again, exactly the kind of call that needs a human and only
-needs making once.
+**Categorical inconsistencies.** One column with case variants (`city`:
+`BROOKLYN` and `Brooklyn`), no fuzzy near-duplicate pairs, and fourteen columns
+with low-frequency categories. The low-frequency findings in `agency` are
+legitimate small agencies (`OTI`, 5 records; `OOS`, the Office of the Sheriff,
+66 records) rather than data-entry errors — again, exactly the kind of call
+that needs a human and only needs making once.
 
-**Outliers.** IQR flagged 1,846 `longitude` values while Z-score flagged 627.
+**Outliers.** IQR flagged 1,833 `longitude` values while Z-score flagged 686.
 The divergence is the point: longitude here is strongly skewed by geography, so
 IQR's robustness to skew makes it the more trustworthy signal. Reporting both
 side by side lets the reviewer make that call instead of the tool silently
@@ -118,6 +143,37 @@ picking a statistical assumption.
 ---
 
 ## Engineering learnings
+
+### A sample of the newest rows is not a sample
+
+The first version of this study downloaded 50,000 rows with the API's default
+query. The API returns the newest records first — even inside a date filter —
+so the file covered five days. The agent then read the first 50,000 rows of
+whatever file it was given, which would have skewed any file sorted by date, ID
+or region even with a better download.
+
+Both are now fixed. The agent draws a seeded random sample (or a stratified one,
+e.g. an equal share per month) and states the method, seed and row counts in
+every report header. The NYC download script spreads its sample over a year.
+The effect on the headline figure — 20.4% became 2.5% — is the argument for
+doing this before trusting any number.
+
+### pandas' default nulls hide placeholders
+
+`pd.read_csv` turns `N/A`, `NA`, `NULL`, `None` and similar strings into NaN by
+default. On this sample that silently converted 9,749 cells across six columns
+into nulls, so the placeholder check never saw them and the null rates were
+inflated (`facility_type` read as 99.7% null instead of 94.0%; `descriptor_2` as
+60.8% instead of 50.1%). Only empty cells are now null; strings can be opted
+back in through config.
+
+### Codes with blanks are parsed as floats
+
+`incident_zip` has blank cells, so pandas reads it as `float64` and `11236`
+becomes `11236.0`. The ZIP pattern rule then flagged 100% of rows, although
+every non-blank raw value is a valid five-digit ZIP. The original sample only
+escaped because one row held the string `"No"`, which kept the column as text.
+Enum and pattern rules now compare whole-number floats as integers.
 
 ### Adversarial fixtures find what normal use does not
 
@@ -198,9 +254,9 @@ self-test: if a reader's output differs, something is genuinely wrong.
 
 **The review loop is the product.** Seven checks that produce findings are
 straightforward to build. The hard part is ensuring the findings stay worth
-reading by run five. Recording human review decisions and permanently
-suppressing confirmed false positives is what separates a tool that gets adopted
-from one that gets muted.
+reading by run five. Recording human review decisions and suppressing
+confirmed false positives — while they stay at the level that was accepted — is
+what separates a tool that gets adopted from one that gets muted.
 
 **Surface evidence, don't auto-fix.** The agent reports that `"Amend Booking"`
 and `"Amend a Booking"` are 92% similar and occur 340 and 12 times respectively.
@@ -218,14 +274,15 @@ reusable rather than a one-off script.
 
 ```bash
 cd examples/nyc311
-curl -o nyc311.csv "https://data.cityofnewyork.us/resource/erm2-nwe9.csv?\$limit=50000"
+python download_sample.py --start 2025-12-01 --end 2026-12-01 --seed 42
 cd ../../data-quality-agent
 python -m agent.runner --config ../examples/nyc311/agent_config.yaml
 ```
 
-Exact figures will differ from those above — 311 is updated daily and the API
-returns the most recent records — but the *classes* of finding are stable, and
-the date-truncation issue in particular reproduces consistently.
+The window choice is reproducible from the seed, but 311 records are updated
+daily, so a later download returns slightly different rows and exact figures
+will differ. The *classes* of finding are stable, and the midnight-truncation
+pattern in particular reproduces consistently.
 
 See [QUICKSTART.md](QUICKSTART.md) for full setup, and
 [examples/nyc311/README.md](examples/nyc311/README.md) for details on the

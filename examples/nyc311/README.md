@@ -21,8 +21,9 @@ python download_sample.py
 python download_sample.py --start 2025-12-01 --end 2026-12-01 --seed 42
 ```
 
-It writes `nyc311.csv` and `nyc311_sample.json`, which records the period, seed
-and every window used. It takes around 10 minutes, one request at a time.
+It writes `nyc311.csv` (about 41 MB) and `nyc311_sample.json`, which records
+the period, seed and every window used. Requests run one at a time; the run
+behind the case study made 224 requests and took 23 minutes.
 
 **Why not a single `curl ...?$limit=50000`?** The API returns the newest
 records first, even inside a date filter, so a limited download covers only the
@@ -60,20 +61,22 @@ Reports land in `examples/nyc311/reports/`, including the combined
 
 ## 3. What you should expect to see
 
-Running against a real 50k sample typically surfaces:
+The run behind [CASE_STUDY.md](../../CASE_STUDY.md) (50,000 rows sampled from a
+year-wide download) found:
 
-| Task | Representative findings |
+| Task | Findings |
 |---|---|
-| `data_dictionary` | Full column coverage; a few type mismatches where numeric-looking IDs are stored as text |
-| `missing_values` | Many always-null columns — the taxi, bridge/highway and park fields only apply to specific complaint types |
-| `data_types` | `unique_key` detected as an identifier; `latitude`/`longitude` as decimals; timestamps parsed correctly |
-| `impossible_values` | `0.0` latitude/longitude from failed geocoding; requests closed before they were created |
-| `invalid_entries` | `Unspecified` in `borough`/`city`, `N/A` in `facility_type`, malformed `incident_zip` values |
-| `outliers` | Coordinate outliers from bad geocodes |
-| `categorical_cleaning` | Casing variants in `complaint_type` (e.g. `Illegal Parking` vs `Illegal parking`) and `open_data_channel_type` |
+| `data_dictionary` | All 44 columns matched; 2 type mismatches (`latitude`/`longitude` declared `Number`, holding decimals) |
+| `missing_values` | 10 high-null columns — the taxi, bridge/highway and similar fields only apply to specific complaint types; no always-null columns |
+| `data_types` | 44 columns profiled; `unique_key` detected as an identifier, `latitude`/`longitude` as decimals |
+| `impossible_values` | 2 of 5 rules violated: resolution updated before creation (2.5%, midnight-truncated timestamps) and closed before created (21 rows) |
+| `invalid_entries` | Placeholders in 11 columns (`Unspecified`, `N/A`, `UNKNOWN`, `Missing`); double spaces in 10 address-like columns |
+| `outliers` | `longitude`: 1,833 by IQR, 686 by Z-score |
+| `categorical_cleaning` | `city` has `BROOKLYN` and `Brooklyn`; 14 columns with low-frequency categories |
 
-Many of these are *expected* rather than wrong — the conditional columns really
-are null for most rows. That is exactly what the review loop is for: mark them
+Exact figures change with each download, because 311 is updated daily. Many
+findings are *expected* rather than wrong — the conditional columns really are
+null for most rows. That is exactly what the review loop is for: mark them
 as false positives once, and they stay suppressed in
 `examples/nyc311/learnings.json` on every later run.
 
