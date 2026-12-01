@@ -69,6 +69,9 @@ THRESHOLDS: dict[str, dict[str, tuple[int, int]]] = {
         # One planted fuzzy pair (DISPOSITION); ID columns such as AGENT_ID
         # also produce look-alike pairs, so allow up to 4.
         r"Columns with fuzzy near-duplicate pairs\s*\|\s*(\d+)": (1, 4),
+        # Planted rare values in CHANNEL and CONTACT_MONTH; AGENT_ID also has
+        # a few rarely assigned agents.
+        r"Columns with low-frequency categories\s*\|\s*(\d+)": (2, 3),
     },
 }
 

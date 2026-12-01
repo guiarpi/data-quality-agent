@@ -251,6 +251,11 @@ _plant(task="categorical_cleaning", column="DISPOSITION", defect="case_variants"
        expected={"variants": ["Cancel", "cancel"]})
 _plant(task="categorical_cleaning", column="DISPOSITION", defect="fuzzy_pair",
        expected={"pair": ["Amend Booking", "Amend a Booking"]})
+# The rare planted values above also fall below the 1% low-frequency cutoff.
+_plant(task="categorical_cleaning", column="CHANNEL", defect="low_frequency",
+       expected={"value": "sms"})
+_plant(task="categorical_cleaning", column="CONTACT_MONTH", defect="low_frequency",
+       expected={"value": "2024/03"})
 
 # data_dictionary — the dictionary types these IDs as integers, but the data
 # holds prefixed strings ("CNT-000001", "AGT-031").

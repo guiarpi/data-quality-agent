@@ -152,6 +152,15 @@ def _fuzzy_pair(raw: dict, d: dict) -> tuple[bool, str]:
     return False, f"no fuzzy pair {sorted(want)}"
 
 
+def _low_frequency(raw: dict, d: dict) -> tuple[bool, str]:
+    want = d["expected"]["value"]
+    for f in _for_column(raw.get("categorical_findings", []), d["column"]):
+        for item in f.get("low_frequency", []):
+            if item.get("value") == want:
+                return True, f"{want!r} count {item.get('count')}"
+    return False, f"{want!r} not flagged as low-frequency"
+
+
 CHECKERS: dict[tuple[str, str], Checker] = {
     ("data_dictionary", "missing_definition"): _missing_definition,
     ("data_dictionary", "type_inconsistency"): _type_inconsistency,
@@ -167,6 +176,7 @@ CHECKERS: dict[tuple[str, str], Checker] = {
     ("outliers", "temporal_outlier"): _outlier("temporal"),
     ("categorical_cleaning", "case_variants"): _case_variants,
     ("categorical_cleaning", "fuzzy_pair"): _fuzzy_pair,
+    ("categorical_cleaning", "low_frequency"): _low_frequency,
 }
 
 
