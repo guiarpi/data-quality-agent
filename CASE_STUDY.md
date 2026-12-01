@@ -169,6 +169,13 @@ nothing, which is worse than having no gate at all, because it looks green.
 Patterns were rewritten against actual generated report output, then deliberately
 fed data breaching each threshold to confirm the gate fails when it should.
 
+That fix was still one-sided. Every threshold was an upper bound, so the gate
+could catch a detector finding too much but never one finding nothing: with
+case-variant detection broken, CI stayed green. The synthetic generator now
+writes a manifest of every defect it plants, a recall check fails CI on any
+planted defect that goes undetected, and the gate has minimums as well as
+maximums. Breaking each of 15 detectors in turn now fails CI every time.
+
 ### Optional dependencies must degrade silently
 
 The LLM-assisted deduplication feature degrades through three independent

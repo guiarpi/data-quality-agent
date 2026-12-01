@@ -42,7 +42,7 @@ After all tasks complete, the agent generates a single self-contained HTML file 
 When `llm_dedup.enabled: true` is set and `ANTHROPIC_API_KEY` is present, fuzzy near-duplicate label pairs from the categorical cleaning task are sent to `claude-haiku-4-5` alongside the column's dictionary definition. The model returns a verdict (`same` / `different` / `uncertain`) and a one-line reasoning string, surfaced in both Markdown and HTML reports. Gracefully skipped when the package or key is absent.
 
 **10. CI/CD**
-A GitHub Actions workflow (`.github/workflows/data_quality.yml`) runs on every push and pull request. It generates a synthetic 2,000-row CSV covering all dictionary columns, executes all quality tasks, and evaluates configurable thresholds via `ci/quality_gate.py` — failing the build if critical issue counts are exceeded. Reports are uploaded as downloadable workflow artifacts.
+A GitHub Actions workflow (`.github/workflows/data_quality.yml`) runs on every push and pull request. It generates a synthetic 2,000-row CSV covering all dictionary columns, executes all quality tasks, checks that every defect planted in the data was detected (`ci/check_recall.py`), and evaluates minimum and maximum thresholds via `ci/quality_gate.py` — failing the build if a detector finds too little or too much. Reports are uploaded as downloadable workflow artifacts.
 
 Reports are written as timestamped Markdown files so every run is traceable and comparable over time.
 
@@ -69,9 +69,10 @@ data-quality-agent/
 │       ├── categorical_cleaning.py # Case variants, fuzzy near-duplicates, low-frequency
 │       └── llm_dedup.py            # Optional LLM semantic deduplication (claude-haiku)
 ├── ci/
-│   ├── generate_ci_data.py     # Synthetic CSV generator for GitHub Actions
+│   ├── generate_ci_data.py     # Synthetic CSV + planted-defect manifest for GitHub Actions
 │   ├── ci_agent_config.yaml    # CI-specific agent config
-│   └── quality_gate.py         # Parses reports and fails CI on threshold breaches
+│   ├── check_recall.py         # Fails CI if a planted defect goes undetected
+│   └── quality_gate.py         # Fails CI if report totals fall outside min/max ranges
 ├── config/
 │   └── agent_config.yaml       # Default thresholds and paths — no code changes to reconfigure
 ├── knowledge/
