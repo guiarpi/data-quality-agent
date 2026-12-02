@@ -40,3 +40,20 @@ def format_number(v: Any) -> str:
     if v == int(v):
         return str(int(v))
     return str(round(v, 4))
+
+
+def to_utc_datetime(series: pd.Series) -> pd.Series:
+    """Parse a column as UTC timestamps, reading dates only from text.
+
+    Always errors="coerce", format="mixed", utc=True (see CLAUDE.md). Numeric
+    columns are converted to text first: pd.to_datetime treats raw numbers as
+    nanoseconds since 1970 (so 5 becomes 1970-01-01) and warns or overflows on
+    large values and infinity.
+    """
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return pd.to_datetime(series, utc=True)
+    text = series.dropna().astype(str).reindex(series.index)
+    try:
+        return pd.to_datetime(text, errors="coerce", format="mixed", utc=True)
+    except (TypeError, ValueError):
+        return pd.to_datetime(text, errors="coerce", utc=True)
