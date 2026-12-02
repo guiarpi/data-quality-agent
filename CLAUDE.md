@@ -29,7 +29,7 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 
 ```bash
 pip install -r requirements-dev.txt                            # runtime + pytest + mutmut
-python -m pytest                                               # 335 tests, a few seconds
+python -m pytest                                               # 369 tests, a few seconds
 HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 7 tasks
@@ -54,6 +54,9 @@ dashboard is written.
   schema version 1). CI checks read it, never the Markdown. Renaming a
   `TaskResult.findings` key breaks `ci/quality_gate.py` THRESHOLDS; bump
   `SCHEMA_VERSION` when a record field is renamed or removed.
+- Trends (`agent/report/trends.py`) compare the run with the previous record of
+  the same CSV in the reports folder. A new metric or finding for trends goes
+  in `metrics_of` / `findings_of`; names ending in `rate` are fractions 0–1.
 - Suppression goes through `kb.check(column, issue_type, magnitude)` and the
   finding carries `observed_value` and `previously_accepted`. A new issue type
   with a size needs an entry in `MEASURES` and `DEFAULT_TOLERANCES` in
