@@ -152,7 +152,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `255 passed`, in a few seconds.
+Expected: `291 passed`, in a few seconds.
 
 ---
 
@@ -271,9 +271,22 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 
 Then set `enabled: true` under `llm_dedup` in whichever config you are using.
 
-Each pair costs a small Haiku call; `max_pairs_per_column` caps the spend. If
-the key or package is missing, the agent silently falls back to plain string
-similarity rather than failing.
+Each pair costs a small Haiku call; `max_pairs_per_column` caps the calls per
+column, failed ones included. If the key or package is missing, the agent
+silently falls back to plain string similarity rather than failing; if a call
+fails or the answer can't be read, that pair is marked "uncertain".
+
+**Check the model's judgement before relying on it.** `ci/eval_llm_dedup.py`
+asks the configured model about 42 human-labelled pairs (21 same, 21 different,
+16 deliberately hard) and reports how often it agrees:
+
+```bash
+python3 ci/eval_llm_dedup.py --fake   # free: checks the script, always answers "same"
+python3 ci/eval_llm_dedup.py          # 42 real API calls
+```
+
+The always-"same" fake scores 50% agreement, which is the floor to beat. Each
+run writes the model that answered and the scores to `ci/outputs/llm_eval/`.
 
 ---
 

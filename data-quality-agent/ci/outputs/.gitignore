@@ -6,3 +6,4 @@ reports/*.md
 reports/*.html
 !reports/.gitkeep
 knowledge/learnings.json
+llm_eval/
