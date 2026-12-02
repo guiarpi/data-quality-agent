@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0 tier done (P0.1–P0.3). The rest is backlog.
+**Status:** P0 tier done; P1.1 done. The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -34,7 +34,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**P0.1**~~ | ✅ **Done** (`0b19adb`) — Ground-truth manifest and two-sided quality gate | 3–4 h | **Critical** | Low | — |
 | ~~**P0.2**~~ | ✅ **Done** (`98995e7`) — Make suppression react when a problem gets worse | 3–4 h | **Critical** | Medium | — |
 | ~~**P0.3**~~ | ✅ **Done** (`e0751c2`) — Representative sampling | 3–4 h | High | Low | — |
-| **P1.1** | Core test suite: unit, clean-data precision, property-based | 6–8 h | High | Low | P0.1 |
+| ~~**P1.1**~~ | ✅ **Done** (`6d84df9`) — Core test suite: unit, clean-data precision, property-based | 6–8 h | High | Low | P0.1 |
 | **P1.2** | Learning-loop tests and file-based review | 4–6 h | High | Medium | — |
 | **P1.3** | Mutation testing in CI | 2–3 h | Medium | Low | P0.1, P1.1 |
 | **P1.4** | LLM component: injectable client, contract tests, eval set | 3–4 h | Medium | Low | — |
@@ -288,6 +288,8 @@ change the code without losing that.
 
 ## P1.1 — Core test suite: unit, clean-data precision, property-based
 
+**Status:** ✅ Done — commits `b149cfa`–`6d84df9` on `feature/p1-1-core-test-suite`.
+
 **Effort:** 6–8 h · **Impact:** High · **Risk:** Low · **Prerequisite:** P0.1
 
 ### Goal
@@ -324,6 +326,29 @@ from a hand-built fixture that was never committed, so it protects nothing today
 `pytest` runs in seconds and names the function that broke. A clean dataset
 provably produces no false alarms. Crash-inducing inputs are found by generated
 data rather than by luck.
+
+### Result
+
+- 148 tests in about 2 seconds: shared fixtures (`conftest.py`, `helpers.py`),
+  test data as code (`tests/fixtures.py`, since CSVs are never committed), unit
+  tests for every detector branch and boundary, clean-data precision under all
+  three sampling methods, adversarial inputs, and `hypothesis` property tests
+  (`ci` profile: 75 derandomized examples; `dev`: 1,000 random).
+- **Bugs found by the new tests**, each fixed with a regression test:
+  - `data_types` crashed the whole run on any decimal column containing
+    infinity: its formatter called `int(inf)`, the pitfall CLAUDE.md lists as
+    fixed (only `outliers` had been). Both now share `format_number`, which
+    also stops `1e308` printing as 309 digits.
+  - Outliers went blind on columns with many infinities: quartiles and std
+    computed over `inf` gave NaN fences, so nothing was flagged. Statistics now
+    use finite values and infinities are flagged.
+  - Date rules and the timestamp type check parsed raw numbers as nanoseconds
+    since 1970 and warned on large values; dates are now parsed from text only.
+  - The literal string `nan` is now a placeholder (it reaches the agent since
+    P0.3).
+- Breaking 24 detector behaviours one at a time fails the suite every time; the
+  first pass caught 21, and the three gaps were closed.
+- The `pytest` CI step already existed (added in P0.2).
 
 ---
 
