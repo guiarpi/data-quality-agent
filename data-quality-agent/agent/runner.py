@@ -11,6 +11,8 @@ import yaml
 
 from agent.report.html_report import render_html_report
 from agent.report.json_report import build_run_record, run_record_path, write_run_record
+from agent.report.trend_chart import render_trends_html
+from agent.report.trends import append_to_reports, compare, load_history, trends_config
 from agent.review.file_review import apply_pending, kb_resolver, write_pending
 from agent.review.reviewer import build_review_queue, run_review
 from agent.sampling import SamplingError, load_sample
@@ -243,6 +245,30 @@ def main(argv: list[str] | None = None) -> int:
     stamp = run_at.strftime("%Y%m%d_%H%M%S")
     reports_dir = _run_reports_dir(task_results_ordered, config, base_dir)
 
+    record = build_run_record(
+        task_results=task_results_ordered,
+        config=config,
+        sample_info=sample_info,
+        run_at=run_at,
+        csv_path=csv_path,
+        config_path=config_path.resolve(),
+    )
+
+    # ── Trends: compare with the previous run of the same CSV ───────────────
+    trend_cfg = trends_config(config)
+    history: list[dict] = []
+    if trend_cfg["enabled"] and task_results_ordered:
+        history = load_history(reports_dir, record["csv_path"], int(trend_cfg["history"]))
+        record["trends"] = compare(record, history[-1] if history else None, trend_cfg)
+        append_to_reports(record["trends"], task_results_ordered)
+        tr = record["trends"]
+        if tr["previous_run_at"] is None:
+            print("\n[trends] No earlier run of this CSV to compare with.")
+        else:
+            print(f"\n[trends] Since {tr['previous_run_at']}: {len(tr['changes'])} metric(s) changed, "
+                  f"{tr['alerts']} alert(s), {len(tr['new_findings'])} new and "
+                  f"{len(tr['resolved_findings'])} resolved finding(s)")
+
     html_cfg = config.get("html_report", {})
     if html_cfg.get("enabled", True) and task_results_ordered:
         html_path = reports_dir / f"data_quality_dashboard_{stamp}.html"
@@ -253,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
                 base_dir=base_dir,
                 timestamp=run_at.strftime("%Y-%m-%d %H:%M UTC"),
                 sample_description=sample_info.describe(),
+                trends_html=render_trends_html(record, history, trend_cfg)
+                if "trends" in record else "",
             ),
             encoding="utf-8",
         )
@@ -260,17 +288,7 @@ def main(argv: list[str] | None = None) -> int:
 
     json_cfg = config.get("json_output") or {}
     if json_cfg.get("enabled", True) and task_results_ordered:
-        json_path = write_run_record(
-            run_record_path(reports_dir, stamp),
-            build_run_record(
-                task_results=task_results_ordered,
-                config=config,
-                sample_info=sample_info,
-                run_at=run_at,
-                csv_path=csv_path,
-                config_path=config_path.resolve(),
-            ),
-        )
+        json_path = write_run_record(run_record_path(reports_dir, stamp), record)
         print(f"[json_output] Run record: {json_path}")
 
     if task_raw_findings and review_mode != "off":

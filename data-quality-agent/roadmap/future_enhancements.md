@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0 and P1 tiers done; P2.1 done. The rest is backlog.
+**Status:** P0 and P1 tiers done; P2.1 and P2.2 done. The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -603,6 +603,8 @@ values exactly instead of pattern-matching text.
 
 ## P2.2 — Trend tracking across runs
 
+**Status:** ✅ Done — commit `4141406` on `feature/p2-2-trend-tracking`.
+
 **Effort:** 5–7 h · **Impact:** High · **Risk:** Medium · **Prerequisite:** P2.1
 
 ### Goal
@@ -632,6 +634,47 @@ since Tuesday" catches upstream pipeline breakages that fixed thresholds miss.
 Each report shows what changed since the last run, and gate rules can target
 changes as well as fixed values. A deteriorating pipeline is visible before it
 crosses a fixed threshold.
+
+### Result
+
+- `agent/report/trends.py` compares each run with the previous run record of
+  the same CSV (newest `trends.history` records, default 10). It covers:
+  - every summary count
+  - null rate per column
+  - distinct values per column
+  - type-check failure rate per column
+  - violation rate per rule
+  - outlier rate per column
+  - categorical issue count per column
+
+  It also reports new and resolved findings, columns added or removed,
+  detected type changes, and whether the config or sampling changed.
+- **Alerts:** a move of at least `relative_threshold` (50%) and at least
+  `min_absolute_change` (1 point for rates, 1 for counts). From zero, only the
+  absolute rule applies. Improvements are flagged too.
+- **Where it shows:**
+  - the run record's `trends` section
+  - "Changes since last run" in every task report (alerts first)
+  - a Trends section at the top of the dashboard: one stat tile per change,
+    with an inline SVG sparkline over the run history. The palette was checked
+    with the dataviz validator, every point has a tooltip, and alerts carry an
+    icon and a label.
+- **Gate:** `ci/quality_gate.py --max-trend-alerts N` fails a run with more
+  than N alerts. CI does not use it, because each CI run starts with no history.
+- **Columns appearing and disappearing:** a finding on a column that left the
+  CSV is reported under the removed column, not as "resolved". Metrics present
+  in only one run are new or resolved findings, never changes.
+- **Verification:**
+  - a three-run demo on the CI data (blanking part of a column, adding one
+    column and removing another) gave the expected alert, new findings and
+    column changes; the dashboard was checked in a headless Chrome screenshot
+  - rerunning on unchanged data reports 0 changes
+  - `tests/test_trends.py` has 34 tests; suite 335 → 369
+  - 15 deliberate breaks each failed the suite (two survived at first, and
+    the tests were strengthened)
+- **Bug found by a flaky test:** `run_at` has one-second resolution, so two
+  runs in the same second could compare with the wrong previous run. History
+  is now ordered by run time, then by file name.
 
 ---
 

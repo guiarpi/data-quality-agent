@@ -154,7 +154,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `335 passed`, in a few seconds.
+Expected: `369 passed`, in a few seconds.
 
 ---
 
@@ -259,6 +259,11 @@ Undecided entries, and notes you have typed without a decision yet, are kept.
 An unrecognised decision is reported and left in place rather than guessed at.
 
 ---
+
+**See what changed between runs.** Run the agent a second time on the same
+CSV. Each report then ends with "Changes since last run", and the dashboard
+opens with a Trends section. On unchanged data it reports no changes; edit the
+CSV (blank out part of a column, add a column) and run again to see alerts.
 
 ## Step 5 — Optional: LLM-assisted deduplication
 

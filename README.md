@@ -189,6 +189,8 @@ Each Markdown report is self-contained — readable in any editor, committable t
 
 The JSON run record holds the same results for tools: run time, a hash of the config, how the sample was drawn, and for each task its summary counts, suppressed and resurfaced counts, and structured findings (schema in `agent/report/json_report.py`). The CI quality gate and recall check read it instead of parsing Markdown. Set `json_output.enabled: false` to turn it off.
 
+**Trends.** From the second run of the same CSV, each run is compared with the previous one. Every task report gains a "Changes since last run" table: which metrics moved (null rates, violation and outlier rates, distinct counts, issue counts), new and resolved findings, columns added or removed, and detected type changes. Moves of 50% or more, and of at least 1 point (or 1 for counts), are marked as alerts; both limits are configurable under `trends:`. The dashboard shows the changes as small charts over the last 10 runs. `python ci/quality_gate.py --max-trend-alerts 0` fails a run that raised any alert, for scheduled jobs that keep their history.
+
 ---
 
 ## Type checking logic
