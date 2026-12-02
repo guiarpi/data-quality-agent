@@ -292,6 +292,8 @@ class KnowledgeBase:
         observed_value: float | None = None,
         tolerance: float | None = None,
         review_after_days: int | None = None,
+        reviewed_by: str | None = None,
+        review_source: str | None = None,
     ) -> dict[str, Any]:
         """Record a human-reviewed finding and immediately persist it.
 
@@ -312,6 +314,8 @@ class KnowledgeBase:
                        the issue type.
         review_after_days: Optional expiry; after this many days the finding
                        is shown again for re-review.
+        reviewed_by:   Who made the decision, when known (file-based review).
+        review_source: How it was made: "terminal", "file", "scripted".
         """
         if resolution not in RESOLUTIONS:
             raise ValueError(f"resolution must be one of {RESOLUTIONS}, got {resolution!r}")
@@ -336,6 +340,10 @@ class KnowledgeBase:
             review_after_days = self.review_after_days
         if review_after_days is not None:
             learning["review_after_days"] = int(review_after_days)
+        if reviewed_by:
+            learning["reviewed_by"] = reviewed_by
+        if review_source:
+            learning["review_source"] = review_source
         self._learnings.append(learning)
         self._save()
         return learning

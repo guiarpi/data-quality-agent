@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0 tier done; P1.1 done. The rest is backlog.
+**Status:** P0 tier done; P1.1 and P1.2 done. The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -35,7 +35,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**P0.2**~~ | ✅ **Done** (`98995e7`) — Make suppression react when a problem gets worse | 3–4 h | **Critical** | Medium | — |
 | ~~**P0.3**~~ | ✅ **Done** (`e0751c2`) — Representative sampling | 3–4 h | High | Low | — |
 | ~~**P1.1**~~ | ✅ **Done** (`6d84df9`) — Core test suite: unit, clean-data precision, property-based | 6–8 h | High | Low | P0.1 |
-| **P1.2** | Learning-loop tests and file-based review | 4–6 h | High | Medium | — |
+| ~~**P1.2**~~ | ✅ **Done** (`62a085c`) — Learning-loop tests and file-based review | 4–6 h | High | Medium | — |
 | **P1.3** | Mutation testing in CI | 2–3 h | Medium | Low | P0.1, P1.1 |
 | **P1.4** | LLM component: injectable client, contract tests, eval set | 3–4 h | Medium | Low | — |
 | **P2.1** | Machine-readable (JSON) report output | 2–3 h | Medium | Low | — |
@@ -354,6 +354,8 @@ data rather than by luck.
 
 ## P1.2 — Learning-loop tests and file-based review
 
+**Status:** ✅ Done — commits `0f28668`–`62a085c` on `feature/p1-2-learning-loop-review`.
+
 **Effort:** 4–6 h · **Impact:** High · **Risk:** Medium · **Prerequisite:** none
 
 ### Goal
@@ -388,6 +390,25 @@ record of who accepted what, and no way to review asynchronously.
 The central claim is proven on every commit. Review decisions can go through a
 pull request — visible, attributed and reversible — which fits the project's
 "settings live in config, not code" principle better than terminal prompts.
+
+### Result
+
+- `reviewer.py` builds the queue as `ReviewItem`s with stable ids
+  (`task:issue:column`); a `ReviewSource` supplies decisions — `Terminal`
+  (the original prompts, unchanged) or `Scripted` (tests); `apply_decision()`
+  is the single place a decision becomes a learning.
+- `file_review.py` + `review.mode: file`: findings needing a decision go to
+  `pending_review.yaml`; decisions (accept / reject / exception / skip, with
+  note and reviewer) are applied on the next run *before* the tasks, so an
+  accepted finding is suppressed in that same run. Learnings record
+  `reviewed_by` and `review_source`.
+- 12 new tests, including the loop end to end through the CLI, isolation
+  between issue types, and the P0.2 interaction (an accepted finding that
+  worsens comes back). Breaking 13 learning-loop behaviours fails the suite
+  each time; the first pass caught 12, and the gap (applying a file twice
+  would duplicate learnings) got its own test.
+- Verified on CI data: 74 findings written; one accepted in the file; the next
+  run applied it and suppressed the column (high-null 4 → 3).
 
 ---
 

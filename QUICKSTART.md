@@ -152,7 +152,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `148 passed`, in a few seconds.
+Expected: `160 passed`, in a few seconds.
 
 ---
 
@@ -212,6 +212,49 @@ worse (by default, 10 percentage points more nulls or 5 more points of rule
 violations) the finding comes back, labelled **"Previously accepted, now
 worse"** with both values. Tolerances are set in the `knowledge_base:` section
 of the config.
+
+### Reviewing in a file instead of the terminal
+
+By default the review loop prompts in the terminal after each run (and is
+skipped when there is no terminal, as in CI). To review asynchronously — or
+through a pull request — set this in your config:
+
+```yaml
+review:
+  mode: file
+```
+
+Each run then writes the findings that still need a decision to
+`pending_review.yaml`, next to the knowledge base:
+
+```
+[review] 74 finding(s) awaiting a decision in …/pending_review.yaml
+```
+
+Fill in `decision`, `note` and `reviewer` for the ones you have an answer for:
+
+```yaml
+- id: missing_values:high_null:AI_CONVERSATION_SUMMARY
+  task: missing_values
+  column: AI_CONVERSATION_SUMMARY
+  issue: high_null
+  detail: Column is 83.4% null (threshold exceeded)
+  observed_value: 0.8335
+  decision: accept        # accept | reject | exception | skip
+  note: Summaries only exist for AI-handled contacts
+  reviewer: ana
+```
+
+The next run applies the decisions *before* the checks run, so an accepted
+finding is already suppressed in that run, and removes them from the file:
+
+```
+[review] Applied 1 decision(s) from …/pending_review.yaml; 73 still pending
+```
+
+Each learning records who decided (`reviewed_by`) and how (`review_source`).
+Undecided entries, and notes you have typed without a decision yet, are kept.
+An unrecognised decision is reported and left in place rather than guessed at.
 
 ---
 
@@ -313,6 +356,7 @@ usual cause — check the file size and download again.
 | `data-quality-agent/ci/outputs/reports/` | Output from the synthetic CI run in Step 3 |
 | `examples/nyc311/reports/` | Output from the NYC 311 run in Step 4 |
 | `data-quality-agent/knowledge/learnings.json` | Human-reviewed false positives, created after your first review session |
+| `…/pending_review.yaml` | Findings awaiting a decision, with `review.mode: file` (next to the knowledge base) |
 
 Reports are timestamped rather than overwritten, so runs stay comparable over
 time and diff cleanly in git.

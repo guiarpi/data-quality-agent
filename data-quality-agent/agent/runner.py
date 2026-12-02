@@ -10,7 +10,8 @@ import pandas as pd
 import yaml
 
 from agent.report.html_report import render_html_report
-from agent.review.reviewer import run_review
+from agent.review.file_review import apply_pending, kb_resolver, write_pending
+from agent.review.reviewer import build_review_queue, run_review
 from agent.sampling import SamplingError, load_sample
 from agent.tasks.base_task import RunContext, TaskResult
 from agent.tasks.data_dictionary import DataDictionaryTask
@@ -177,6 +178,23 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(f"Sample: {sample_info.describe()}")
+
+    # ── Review mode ─────────────────────────────────────────────────────────
+    review_cfg = config.get("review") or {}
+    review_mode = review_cfg.get("mode", "terminal")
+    if review_mode not in ("terminal", "file", "off"):
+        print(f"Config error: review.mode must be terminal, file or off, got {review_mode!r}",
+              file=sys.stderr)
+        return 1
+    # Default: next to the knowledge base, e.g. knowledge/pending_review.yaml.
+    default_pending = Path(dd_cfg.get("knowledge_base_path", "knowledge/learnings.json")).parent / "pending_review.yaml"
+    pending_path = (base_dir / review_cfg.get("pending_path", str(default_pending))).resolve()
+    if review_mode == "file" and pending_path.is_file():
+        applied = apply_pending(pending_path, kb_resolver(config, base_dir))
+        print(f"[review] Applied {len(applied.applied)} decision(s) from {pending_path}; "
+              f"{applied.remaining} still pending")
+        for problem in applied.invalid:
+            print(f"[review] Not applied — {problem}", file=sys.stderr)
     ctx = RunContext(base_dir=base_dir, config=config, sample_df=sample_df, sampling=sample_info)
 
     task_raw_findings: dict[str, dict] = {}
@@ -234,14 +252,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"\n[html_report] Dashboard: {html_path}")
 
-    if task_raw_findings:
-        run_review(
-            {
-                "task_order": selected_task_names,
-                "task_results": task_raw_findings,
-                "config": config,
-            }
-        )
+    if task_raw_findings and review_mode != "off":
+        payload = {
+            "task_order": selected_task_names,
+            "task_results": task_raw_findings,
+            "config": config,
+        }
+        if review_mode == "file":
+            written = write_pending(pending_path, build_review_queue(payload),
+                                    kb_resolver(config, base_dir))
+            print(f"\n[review] {written} finding(s) awaiting a decision in {pending_path}")
+        else:
+            run_review(payload)
 
     return 0
 
