@@ -9,7 +9,7 @@ from typing import Any
 import pandas as pd
 
 from agent.sampling import describe_sample, load_sample
-from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.base_task import BaseTask, RunContext, TaskResult, skipped_section
 from agent.tasks.dtypes import is_text_dtype
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
@@ -278,7 +278,7 @@ def _build_result(
     violation_rate = violation_count / denominator if denominator else 0.0
     sample = [str(v) for v in violation_series.head(_SAMPLE_SIZE).tolist()]
     return {
-        "label": rule["label"],
+        "label": rule.get("label", "unnamed"),
         "rule_type": rule_type,
         "column": column_display,
         "description": rule.get("description", ""),
@@ -508,6 +508,8 @@ def _render_report(
     else:
         lines.append("_None detected._")
     lines.append("")
+
+    lines.extend(skipped_section(skipped_rules))
 
     # Suppressed
     lines.append("## Suppressed by prior learnings")

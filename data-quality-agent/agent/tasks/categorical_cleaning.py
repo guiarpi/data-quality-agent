@@ -10,7 +10,7 @@ from typing import Any
 import pandas as pd
 
 from agent.sampling import describe_sample, load_sample
-from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.base_task import BaseTask, RunContext, TaskResult, skipped_section
 from agent.tasks.dtypes import is_text_dtype
 from agent.tasks.llm_dedup import assess_pairs as _llm_assess_pairs
 from knowledge.knowledge_base import (
@@ -467,6 +467,8 @@ def _render_report(
             for lf in f["low_frequency"]:
                 lines.append(f"| `{lf['value']}` | {lf['count']:,} | {lf['rate']:.2%} |")
             lines.append("")
+
+    lines.extend(skipped_section(skipped))
 
     # Suppressed
     lines.extend(["## Suppressed by prior learnings", ""])
