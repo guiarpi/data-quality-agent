@@ -27,7 +27,7 @@ from knowledge.knowledge_base import (
 _PLACEHOLDER_STRINGS: frozenset[str] = frozenset(
     {
         "n/a", "na", "n.a.", "n.a",
-        "null", "none", "nil",
+        "null", "none", "nil", "nan",
         "unknown", "unk",
         "tbd", "tba", "todo",
         "missing", "not available", "not applicable",
