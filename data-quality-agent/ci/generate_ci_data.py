@@ -225,6 +225,27 @@ _plant(task="invalid_entries", column="CUSTOMER_INITIAL_QUERY", defect="whitespa
        expected={"min_count": 1},
        note="Trailing space")
 
+# duplicate_rows — rows 130–139. Whole rows are copied over existing rows, so
+# the row count stays the same. CONTACT_ID and SESSION_ID are left out of the
+# exact and near comparisons (ci_agent_config.yaml), as surrogate IDs would be.
+df.loc[131] = df.loc[130]                              # exact copy, same CONTACT_ID
+df.loc[[133, 134]] = [df.loc[132].tolist()] * 2        # three identical rows
+_plant(task="duplicate_rows", column="(all columns)", defect="exact_duplicates",
+       expected={"label": "exact", "min_count": 3},
+       note="Row 130 copied to 131; row 132 copied to 133 and 134")
+df.loc[136, "CONTACT_ID"] = df.loc[135, "CONTACT_ID"]  # same ID, different contact
+_plant(task="duplicate_rows", column="CONTACT_ID", defect="key_duplicates",
+       expected={"label": "contact_id_unique", "min_count": 4},
+       note="Row 136 reuses row 135's CONTACT_ID; the 3 exact copies share IDs too")
+_row = df.loc[137].copy()
+df.loc[137, "CHANNEL"] = "email"
+_row["CHANNEL"] = "EMAIL"                               # differs only in case
+_row["CONTACT_ID"], _row["SESSION_ID"] = df.loc[138, "CONTACT_ID"], df.loc[138, "SESSION_ID"]
+df.loc[138] = _row
+_plant(task="duplicate_rows", column="(all columns)", defect="near_duplicates",
+       expected={"label": "near", "min_count": 1},
+       note="Row 138 repeats row 137 under its own IDs with CHANNEL in upper case")
+
 # missing_values — an always-null column that the dictionary defines, so it
 # adds no "missing definition" finding of its own.
 df["AGENT_SITE"] = None

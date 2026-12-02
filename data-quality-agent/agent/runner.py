@@ -24,6 +24,7 @@ from agent.tasks.invalid_entries import InvalidEntriesTask
 from agent.tasks.missing_values import MissingValuesTask
 from agent.tasks.outliers import OutliersTask
 from agent.tasks.categorical_cleaning import CategoricalCleaningTask
+from agent.tasks.duplicate_rows import DuplicateRowsTask
 
 TaskFactory = Callable[[], object]
 
@@ -35,6 +36,7 @@ TASK_FACTORIES: dict[str, TaskFactory] = {
     "invalid_entries": InvalidEntriesTask,
     "outliers": OutliersTask,
     "categorical_cleaning": CategoricalCleaningTask,
+    "duplicate_rows": DuplicateRowsTask,
 }
 
 

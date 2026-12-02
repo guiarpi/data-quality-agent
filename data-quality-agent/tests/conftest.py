@@ -1,6 +1,6 @@
 """Shared pytest fixtures.
 
-`env` gives each test an isolated directory with a config for all seven tasks,
+`env` gives each test an isolated directory with a config for every task,
 a tiny data dictionary, and its own knowledge base and reports folder.
 """
 from __future__ import annotations
@@ -50,6 +50,7 @@ def env(tmp_path: Path) -> dict[str, Any]:
         "data_types": {"reports_dir": str(reports)},
         "invalid_entries": {**common, "rules": []},
         "outliers": {**common, "min_non_null_rows": 5},
+        "duplicate_rows": {**common},
         "llm_dedup": {"enabled": False},
         "knowledge_base": {"tolerance": {"high_null": 0.10, "impossible_value": 0.05,
                                          "type_mismatch": 0.05, "categorical_cleaning": 2}},

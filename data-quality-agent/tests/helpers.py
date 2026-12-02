@@ -34,7 +34,7 @@ def report_text(result: TaskResult) -> str:
 
 def run_all(env: dict[str, Any], csv_path: Path, dict_path: Path,
             rules: dict[str, list] | None = None, **sampling: Any) -> dict[str, TaskResult]:
-    """Run all seven tasks the way the runner does: sample the CSV through
+    """Run every task the way the runner does: sample the CSV through
     load_sample, then pass the same frame to every task."""
     from agent.runner import TASK_FACTORIES
     from agent.sampling import load_sample

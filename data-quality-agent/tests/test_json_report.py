@@ -16,6 +16,7 @@ from agent.report.json_report import (
     SCHEMA_VERSION, RunRecordError, build_run_record, config_hash, latest_run_record,
     load_run_record, to_jsonable, write_run_record,
 )
+from agent.runner import TASK_FACTORIES
 from agent.runner import main as run_agent
 from agent.sampling import SampleInfo
 from agent.tasks.base_task import TaskResult
@@ -178,7 +179,7 @@ def test_runner_writes_the_run_record(env):
     assert record["csv_path"] == str(env["csv_path"].resolve())
     assert record["config_hash"] == config_hash(yaml.safe_load(config_path.read_text()))
     assert record["sampling"]["rows_in_file"] == 40
-    assert len(record["task_order"]) == 7 and set(record["tasks"]) == set(record["task_order"])
+    assert record["task_order"] == list(TASK_FACTORIES) and set(record["tasks"]) == set(record["task_order"])
     iv = record["tasks"]["impossible_values"]
     assert iv["summary"]["rules_with_violations"] == 1
     [row] = iv["findings"]["impossible_values"]
@@ -230,8 +231,10 @@ def gate(record) -> tuple[int, list[str]]:
 
 
 def test_gate_passes_at_the_minimums():
+    from ci.quality_gate import THRESHOLDS
+
     checked, failures = gate(gate_record())
-    assert (checked, failures) == (13, [])
+    assert (checked, failures) == (sum(len(m) for m in THRESHOLDS.values()), [])
 
 
 @pytest.mark.parametrize("override, message", [
@@ -250,8 +253,10 @@ def test_gate_fails_when_a_task_is_missing():
     record = gate_record()
     del record["tasks"]["outliers"]
     checked, failures = gate(record)
+    from ci.quality_gate import THRESHOLDS
+
     assert failures == ["outliers: task not found in the run record"]
-    assert checked == 11
+    assert checked == sum(len(m) for task, m in THRESHOLDS.items() if task != "outliers")
 
 
 def test_gate_cli(tmp_path, capsys):

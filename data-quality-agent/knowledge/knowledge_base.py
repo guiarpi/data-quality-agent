@@ -29,6 +29,9 @@ MEASURES: dict[str, str] = {
     "outlier": "rate",
     "outlier_temporal": "rate",
     "categorical_cleaning": "count",
+    "exact_duplicate": "rate",
+    "near_duplicate": "rate",
+    "duplicate_key": "rate",
 }
 
 # Used when config does not set knowledge_base.tolerance.<issue_type>.
@@ -42,6 +45,9 @@ DEFAULT_TOLERANCES: dict[str, float] = {
     "outlier": 0.05,
     "outlier_temporal": 0.05,
     "categorical_cleaning": 2,
+    "exact_duplicate": 0.01,
+    "near_duplicate": 0.01,
+    "duplicate_key": 0.01,
 }
 
 # Floating-point slack so a value exactly at accepted + tolerance stays suppressed.
