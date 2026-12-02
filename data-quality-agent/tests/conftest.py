@@ -55,3 +55,13 @@ def env(tmp_path: Path) -> dict[str, Any]:
                                          "type_mismatch": 0.05, "categorical_cleaning": 2}},
     }
     return {"tmp": tmp_path, "config": config, "kb_path": kb_path, "csv_path": csv_path}
+
+
+# ── hypothesis profiles ─────────────────────────────────────────────────────
+import os  # noqa: E402
+
+from hypothesis import settings  # noqa: E402
+
+settings.register_profile("ci", max_examples=75, deadline=None, derandomize=True, print_blob=True)
+settings.register_profile("dev", max_examples=1000, deadline=None, print_blob=True)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))

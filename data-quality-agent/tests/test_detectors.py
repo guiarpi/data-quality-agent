@@ -330,3 +330,40 @@ def test_categorical_task_respects_cardinality_and_type(env):
     })
     r = run(CategoricalCleaningTask(), env, df)
     assert [f["column"] for f in r.raw_findings["categorical_findings"]] == ["narrow"]
+
+
+# ═══ Regressions for bugs found by the property tests ═══════════════════════
+
+
+def test_iqr_and_zscore_flag_infinities_instead_of_going_blind():
+    """Quartiles/std over inf gave NaN fences and a non-finite std, so
+    neither method flagged anything — not even the infinities."""
+    s = pd.Series([float(i % 10) for i in range(50)] + [np.inf, -np.inf])
+    iqr = ol._iqr_outliers(s, 1.5)
+    z = ol._zscore_outliers(s, 3.0)
+    assert (iqr["low_count"], iqr["high_count"]) == (1, 1)
+    assert (z["low_count"], z["high_count"]) == (1, 1)
+
+
+def test_iqr_of_only_infinities_is_empty():
+    assert ol._iqr_outliers(pd.Series([np.inf, -np.inf]), 1.5)["total"] == 0
+
+
+def _assert_no_warnings(fn, *args):
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return fn(*args)
+
+
+def test_date_rules_read_numbers_as_text_not_epoch_nanoseconds():
+    """pd.to_datetime(5) is 1970-01-01 00:00:00.000000005; dates must come
+    from text, and huge or infinite floats must not warn or overflow."""
+    df = pd.DataFrame({"a": [5.0, 9.223372e18, np.inf, 2.0], "b": [1.0, 1.0, 1.0, 1.0]})
+    result = _assert_no_warnings(iv._eval_date_order, df, {"label": "o", "earlier": "a", "later": "b"})
+    assert result is None or result["violation_count"] == 0
+
+
+def test_timestamp_type_check_on_a_numeric_column_does_not_warn():
+    ok, _, rate = _assert_no_warnings(dd._check_timestamp, pd.Series([9.223372e18, np.inf, 1.5]), 0.05)
+    assert ok is False and rate == 1.0
