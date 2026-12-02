@@ -131,7 +131,9 @@ Edit `config/agent_config.yaml`. The file is organised into sections — one per
 | `knowledge_base_path` | Path to the learnings JSON file | `knowledge/learnings.json` |
 
 **Other sections** (all optional — sensible defaults apply if omitted):
-`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `html_report` · `llm_dedup` · `knowledge_base` · `sampling`
+`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `html_report` · `llm_dedup` · `knowledge_base` · `sampling` · `review`
+
+**Review in the terminal or in a file.** `review.mode: file` writes findings needing a decision to `pending_review.yaml`; set `decision`, `note` and `reviewer` (in a pull request, if you like) and the next run applies them. Every learning records who decided.
 
 **Samples represent the whole file.** `sampling.method` is `random` by default (seeded, read in chunks so large files never load in full), `stratified` to take an equal share per stratum of a column such as `created_date` by month, or `head` for the first rows. Every report header states the method, seed and rows sampled. Only empty cells count as null, so strings like `N/A` reach the placeholder check; list strings in `sampling.na_values` to treat them as null.
 

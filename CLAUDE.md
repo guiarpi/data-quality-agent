@@ -29,7 +29,7 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 
 ```bash
 pip install -r requirements-dev.txt                            # runtime + pytest
-python -m pytest                                               # 148 tests, a few seconds
+python -m pytest                                               # 160 tests, a few seconds
 HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 7 tasks
@@ -69,7 +69,8 @@ dashboard is written.
   `str` dtype, so the check skips them all. Use `agent.tasks.dtypes.is_text_dtype`.
 - Never call `int()` on a float without guarding NaN and infinity.
 - `runner.py` and `reviewer.py` skip interactive prompts when stdin isn't a
-  terminal. Piping input does not exercise them.
+  terminal. Piping input does not exercise them — test review logic with
+  `ScriptedReviewSource` or `review.mode: file` instead.
 
 ## Backlog
 

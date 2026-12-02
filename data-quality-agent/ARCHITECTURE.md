@@ -78,7 +78,8 @@ flowchart TD
 | Task — Invalid Entries | `agent/tasks/invalid_entries.py` | Format checks: enum, regex pattern, placeholder detection, whitespace |
 | Task — Outliers | `agent/tasks/outliers.py` | IQR + Z-score on numeric columns; temporal outliers on timestamps |
 | Task — Categorical Cleaning | `agent/tasks/categorical_cleaning.py` | Case variants, fuzzy near-duplicates (difflib), low-frequency categories |
-| Reviewer | `agent/review/reviewer.py` | Interactive terminal loop, fuzzy suggestions, dictionary fix |
+| Reviewer | `agent/review/reviewer.py` | Review queue (`ReviewItem`), pluggable `ReviewSource` (terminal prompts with fuzzy suggestions and dictionary fix, or scripted), `apply_decision()` |
+| File review | `agent/review/file_review.py` | `review.mode: file` — writes `pending_review.yaml`, applies decisions on the next run, before the tasks |
 | Knowledge Base | `knowledge/knowledge_base.py` | Load / save / query learnings.json; `check()` suppresses a false positive only within tolerance of its accepted magnitude |
 | HTML Reporter | `agent/report/html_report.py` | Single self-contained HTML dashboard combining all task reports with KPI cards |
 | LLM Dedup | `agent/tasks/llm_dedup.py` | Optional claude-haiku-4-5 semantic assessment of fuzzy label pairs |
