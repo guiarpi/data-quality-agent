@@ -55,7 +55,8 @@ data-quality-agent/
 ├── agent/
 │   ├── runner.py               # CLI orchestrator — task selection, pipeline, HTML dashboard
 │   ├── report/
-│   │   └── html_report.py      # Combines all task reports into a single HTML dashboard
+│   │   ├── html_report.py      # Combines all task reports into a single HTML dashboard
+│   │   └── json_report.py      # Machine-readable run record (data_quality_run_*.json)
 │   ├── review/
 │   │   └── reviewer.py         # Interactive terminal review loop + dictionary fix
 │   └── tasks/
@@ -71,8 +72,8 @@ data-quality-agent/
 ├── ci/
 │   ├── generate_ci_data.py     # Synthetic CSV + planted-defect manifest for GitHub Actions
 │   ├── ci_agent_config.yaml    # CI-specific agent config
-│   ├── check_recall.py         # Fails CI if a planted defect goes undetected
-│   └── quality_gate.py         # Fails CI if report totals fall outside min/max ranges
+│   ├── check_recall.py         # Fails CI if a planted defect is missing from the run record
+│   └── quality_gate.py         # Fails CI if run-record totals fall outside min/max ranges
 ├── config/
 │   └── agent_config.yaml       # Default thresholds and paths — no code changes to reconfigure
 ├── knowledge/
@@ -181,9 +182,12 @@ invalid_entries_report_YYYYMMDD_HHMMSS.md
 outliers_report_YYYYMMDD_HHMMSS.md
 categorical_cleaning_report_YYYYMMDD_HHMMSS.md
 data_quality_dashboard_YYYYMMDD_HHMMSS.html   ← combined dashboard
+data_quality_run_YYYYMMDD_HHMMSS.json         ← machine-readable run record
 ```
 
 Each Markdown report is self-contained — readable in any editor, committable to git, and diffable across runs. The HTML dashboard combines all reports into a single page with KPI cards and sidebar navigation.
+
+The JSON run record holds the same results for tools: run time, a hash of the config, how the sample was drawn, and for each task its summary counts, suppressed and resurfaced counts, and structured findings (schema in `agent/report/json_report.py`). The CI quality gate and recall check read it instead of parsing Markdown. Set `json_output.enabled: false` to turn it off.
 
 ---
 
@@ -239,5 +243,5 @@ Initial architecture and planning by [Sean McIver](https://github.com/seanmciv) 
 ## Tech stack
 
 - **Python** — pandas, PyYAML, markdown, anthropic (optional)
-- **Output** — Markdown reports (timestamped) + single-file HTML dashboard
+- **Output** — Markdown reports (timestamped) + single-file HTML dashboard + JSON run record
 - **Config** — YAML (zero code changes to reconfigure for a new dataset)

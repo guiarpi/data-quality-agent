@@ -1,16 +1,17 @@
 """Recall check — fails CI when the agent misses a defect it is known to contain.
 
 ``ci/generate_ci_data.py`` writes ``ci/outputs/planted.json``, a manifest of
-every defect in the synthetic CSV.  This script runs the agent's tasks on that
-CSV and checks each planted defect against the tasks' structured
-``raw_findings`` (not the Markdown reports, whose wording can change).
+every defect in the synthetic CSV.  This script reads the run record the agent
+wrote (``data_quality_run_*.json``, the newest in the reports folder by
+default) and checks each planted defect against the tasks' structured findings
+(not the Markdown reports, whose wording can change). Run the agent first.
 
 The quality gate (``ci/quality_gate.py``) limits how much the agent finds; this
 script is the other half: it requires the agent to find what is really there.
 
 Usage (from the data-quality-agent/ directory):
     python ci/check_recall.py
-    python ci/check_recall.py --config ci/ci_agent_config.yaml --manifest ci/outputs/planted.json
+    python ci/check_recall.py --run-json ci/outputs/reports/data_quality_run_20261202_120000.json
 
 Exit codes:
     0 — every planted defect was detected
@@ -19,25 +20,16 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
-import contextlib
-import copy
-import io
 import json
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Callable
-
-import pandas as pd
-import yaml
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from agent.runner import TASK_FACTORIES  # noqa: E402
-from agent.sampling import load_sample  # noqa: E402
-from agent.tasks.base_task import RunContext  # noqa: E402
+from agent.report.json_report import RunRecordError, latest_run_record, load_run_record  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -184,53 +176,15 @@ CHECKERS: dict[tuple[str, str], Checker] = {
 
 
 # ---------------------------------------------------------------------------
-# Running the agent
-# ---------------------------------------------------------------------------
-
-
-def _redirect_reports(config: dict[str, Any], reports_dir: Path) -> dict[str, Any]:
-    """Return a copy of `config` whose tasks write reports to `reports_dir`.
-
-    Keeps the recall run from adding a second set of reports next to the ones
-    the quality gate reads. The knowledge base is left as configured: if a
-    learning suppresses a planted defect, that is a recall failure worth seeing.
-    """
-    cfg = copy.deepcopy(config)
-    for section in cfg.values():
-        if isinstance(section, dict) and "reports_dir" in section:
-            section["reports_dir"] = str(reports_dir)
-    return cfg
-
-
-def _run_tasks(
-    task_names: list[str], config: dict[str, Any], sample_df: pd.DataFrame, sample_info: Any
-) -> dict[str, dict[str, Any]]:
-    raw: dict[str, dict[str, Any]] = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        ctx = RunContext(
-            base_dir=BASE_DIR,
-            config=_redirect_reports(config, Path(tmp)),
-            sample_df=sample_df,
-            sampling=sample_info,
-        )
-        for name in task_names:
-            log = io.StringIO()
-            with contextlib.redirect_stdout(log):
-                result = TASK_FACTORIES[name]().run(ctx)
-            if not result.ok:
-                raise RuntimeError(f"task {name!r} failed: {result.message}")
-            raw[name] = result.raw_findings
-    return raw
-
-
-# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the agent detects every planted defect")
-    parser.add_argument("--config", type=Path, default=Path("ci/ci_agent_config.yaml"))
+    parser.add_argument("--reports-dir", type=Path, default=Path("ci/outputs/reports"),
+                        help="Directory holding the agent's data_quality_run_*.json (newest is used)")
+    parser.add_argument("--run-json", type=Path, help="A specific run record to check")
     parser.add_argument("--manifest", type=Path, default=Path("ci/outputs/planted.json"))
     args = parser.parse_args(argv)
 
@@ -252,27 +206,34 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: no checker for defect type(s): {unknown}", file=sys.stderr)
         return 1
 
-    with args.config.open(encoding="utf-8") as f:
-        config = yaml.safe_load(f) or {}
-    dd_cfg = config.get("data_dictionary", {})
-    csv_path = (BASE_DIR / dd_cfg["csv_path"]).resolve()
-    sample_df, sample_info = load_sample(csv_path, config)
+    path = args.run_json or latest_run_record(args.reports_dir)
+    if path is None:
+        print(f"ERROR: no data_quality_run_*.json in {args.reports_dir}\n"
+              "  Run: python -m agent.runner --config ci/ci_agent_config.yaml", file=sys.stderr)
+        return 1
+    try:
+        record = load_run_record(path)
+    except RunRecordError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    print(f"Run record: {path}")
 
-    # A manifest from a different generator run would make every result meaningless.
-    if len(sample_df) != manifest.get("rows"):
+    # A run on a different CSV than the manifest describes would make every result meaningless.
+    rows = (record.get("sampling") or {}).get("rows_in_file")
+    if rows != manifest.get("rows"):
         print(
-            f"ERROR: CSV has {len(sample_df)} rows but the manifest describes "
-            f"{manifest.get('rows')}. Regenerate both with ci/generate_ci_data.py.",
+            f"ERROR: the run read a CSV of {rows} rows but the manifest describes "
+            f"{manifest.get('rows')}. Regenerate with ci/generate_ci_data.py and rerun the agent.",
             file=sys.stderr,
         )
         return 1
 
-    task_names = [t for t in TASK_FACTORIES if any(d["task"] == t for d in defects)]
-    try:
-        raw = _run_tasks(task_names, config, sample_df, sample_info)
-    except RuntimeError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+    tasks = record.get("tasks") or {}
+    absent = sorted({d["task"] for d in defects} - tasks.keys())
+    if absent:
+        print(f"ERROR: task(s) not in the run record: {absent}", file=sys.stderr)
         return 1
+    raw = {name: task.get("findings") or {} for name, task in tasks.items()}
 
     missed: list[str] = []
     for d in defects:

@@ -14,6 +14,11 @@ data_dictionary:
 html_report:
   enabled: true
 
+json_output:
+  # Machine-readable run record (data_quality_run_<timestamp>.json) next to
+  # the dashboard. The CI quality gate and recall check read it.
+  enabled: true
+
 llm_dedup:
   # Enabled automatically by CI when ANTHROPIC_API_KEY secret is set.
   enabled: false

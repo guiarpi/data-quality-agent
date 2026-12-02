@@ -42,7 +42,7 @@ data quality lifecycle:
 
 ## Future enhancements
 
-The P0 and P1 tiers are done; the rest is backlog. Each item is scoped with subtasks, effort, impact and
+The P0 and P1 tiers and P2.1 are done; the rest is backlog. Each item is scoped with subtasks, effort, impact and
 expected outcome in [`future_enhancements.md`](future_enhancements.md).
 
 | ID | Enhancement | Effort | Impact |
@@ -54,7 +54,7 @@ expected outcome in [`future_enhancements.md`](future_enhancements.md).
 | ~~P1.2~~ | ✅ Done (`62a085c`) — Learning-loop tests and file-based review | 4–6 h | High |
 | ~~P1.3~~ | ✅ Done (`1acd3b1`) — Mutation testing in CI | 2–3 h | Medium |
 | ~~P1.4~~ | ✅ Done (`f93d4d6`) — LLM component: injectable client, contract tests, eval set | 3–4 h | Medium |
-| P2.1 | Machine-readable (JSON) report output | 2–3 h | Medium |
+| ~~P2.1~~ | ✅ Done (`9e7ee3d`) — Machine-readable (JSON) report output | 2–3 h | Medium |
 | P2.2 | Trend tracking across runs | 5–7 h | High |
 | P2.3 | Duplicate row detection | 3–4 h | Medium |
 | P2.4 | Referential integrity across files | 6–8 h | High |

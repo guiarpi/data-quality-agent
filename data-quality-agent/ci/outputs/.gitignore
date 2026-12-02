@@ -4,6 +4,7 @@
 planted.json
 reports/*.md
 reports/*.html
+reports/*.json
 !reports/.gitkeep
 knowledge/learnings.json
 llm_eval/

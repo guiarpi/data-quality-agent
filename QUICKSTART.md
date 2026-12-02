@@ -136,8 +136,10 @@ python3 ci/check_recall.py
 
 Expected: `Recall check: 44/44 planted defects detected` and exit code 0.
 
-The quality gate checks each report's totals against a minimum and a maximum,
-so it fails if the agent finds too little as well as too much:
+The quality gate reads the run record the agent wrote
+(`ci/outputs/reports/data_quality_run_*.json`) and checks each task's totals
+against a minimum and a maximum, so it fails if the agent finds too little as
+well as too much:
 
 ```bash
 python3 ci/quality_gate.py
@@ -152,7 +154,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `291 passed`, in a few seconds.
+Expected: `335 passed`, in a few seconds.
 
 ---
 
@@ -365,7 +367,7 @@ usual cause — check the file size and download again.
 
 | Path | Contents |
 |---|---|
-| `data-quality-agent/outputs/reports/` | Default output — timestamped Markdown reports and the HTML dashboard |
+| `data-quality-agent/outputs/reports/` | Default output — timestamped Markdown reports, the HTML dashboard and the JSON run record |
 | `data-quality-agent/ci/outputs/reports/` | Output from the synthetic CI run in Step 3 |
 | `examples/nyc311/reports/` | Output from the NYC 311 run in Step 4 |
 | `data-quality-agent/knowledge/learnings.json` | Human-reviewed false positives, created after your first review session |
