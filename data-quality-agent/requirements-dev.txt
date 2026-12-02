@@ -3,3 +3,4 @@
 -r requirements.txt
 pytest>=8.0
 hypothesis>=6.100
+mutmut>=3.9,<4

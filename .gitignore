@@ -23,3 +23,7 @@ Thumbs.db
 # Editor
 .vscode/
 .idea/
+
+# Mutation testing working copy and results (python -m mutmut run)
+data-quality-agent/mutants/
+data-quality-agent/mutation_*.txt

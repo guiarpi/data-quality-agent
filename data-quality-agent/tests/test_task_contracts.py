@@ -647,3 +647,51 @@ def test_a_rule_without_a_label_is_reported_as_unnamed(tmp_path, task, section, 
     result = ok(task(), tmp_path, minimal_config(tmp_path, **{section: {"rules": [rule]}}), SMALL)
     [row] = result.raw_findings[section]
     assert row["label"] == "unnamed"
+
+
+# ── Shared helpers ──────────────────────────────────────────────────────────
+
+
+def test_skipped_section_lists_each_reason():
+    from agent.tasks.base_task import skipped_section
+
+    assert skipped_section([]) == []
+    assert skipped_section(["a (excluded)", "b (too few non-null values: 3)"]) == [
+        "## Skipped", "", "- a (excluded)", "- b (too few non-null values: 3)", ""]
+
+
+@pytest.mark.parametrize("value, text", [
+    (1e15 - 1, "999999999999999"),          # last whole number written out
+    (1e15, "1e+15"),                        # scientific from 1e15 inclusive
+    (-1e15, "-1e+15"),
+    (1.23456, "1.2346"),                    # four decimals
+    (2.0, "2"),
+])
+def test_format_number_boundaries(value, text):
+    assert format_number(value) == text
+
+
+def test_to_utc_datetime_converts_datetime_columns_to_utc():
+    from agent.tasks.dtypes import to_utc_datetime
+
+    out = to_utc_datetime(pd.Series(pd.to_datetime(["2024-01-01 10:00", None])))
+    assert str(out.dt.tz) == "UTC"
+    assert out.iloc[0] == pd.Timestamp("2024-01-01 10:00", tz="UTC")
+    assert out.isna().iloc[1]
+
+
+def test_to_utc_datetime_falls_back_when_format_mixed_is_unsupported(monkeypatch):
+    """Older pandas rejects format="mixed"; the fallback still coerces to UTC."""
+    from agent.tasks import dtypes
+
+    real = pd.to_datetime
+
+    def old_pandas(arg, *args, **kwargs):
+        if kwargs.get("format") == "mixed":
+            raise ValueError("format='mixed' not supported")
+        return real(arg, *args, **kwargs)
+
+    monkeypatch.setattr(dtypes.pd, "to_datetime", old_pandas)
+    out = dtypes.to_utc_datetime(pd.Series(["2024-01-01T10:00:00+02:00", "nonsense", None]))
+    assert out.iloc[0] == pd.Timestamp("2024-01-01 08:00", tz="UTC")
+    assert out.isna().iloc[1] and out.isna().iloc[2]
