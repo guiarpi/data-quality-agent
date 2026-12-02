@@ -22,6 +22,17 @@ json_output:
   # the dashboard. The CI quality gate and recall check read it.
   enabled: true
 
+trends:
+  # Compare each run with the previous run of the same CSV (needs the JSON run
+  # records above): "Changes since last run" in each report, charts in the
+  # dashboard, and the "trends" section of the run record.
+  enabled: true
+  history: 10                 # runs shown in the dashboard charts
+  relative_threshold: 0.5     # alert when a metric moves by 50% or more...
+  min_absolute_change:        # ...and by at least this much
+    rate: 0.01                #   1 percentage point for rates
+    count: 1                  #   1 for counts
+
 llm_dedup:
   enabled: false
   model: "claude-haiku-4-5-20251001"

@@ -39,6 +39,7 @@ def render_html_report(
     base_dir: Path,
     timestamp: str | None = None,
     sample_description: str | None = None,
+    trends_html: str = "",
 ) -> str:
     """Return a self-contained HTML string combining all task reports."""
     if timestamp is None:
@@ -52,7 +53,7 @@ def render_html_report(
 
     sections = []
     cards = []
-    nav_items = []
+    nav_items = ['<a href="#trends" class="nav-link">Trends</a>'] if trends_html else []
 
     for task_name, result in task_results:
         label = _task_label(task_name)
@@ -84,6 +85,7 @@ def render_html_report(
         kpi_cards="\n".join(cards),
         nav_items="\n".join(nav_items),
         sections="\n".join(sections),
+        trends=trends_html,
     )
 
 
@@ -438,6 +440,8 @@ _HTML_TEMPLATE = """\
     <div class="kpi-grid">
       {kpi_cards}
     </div>
+
+    {trends}
 
     {sections}
 

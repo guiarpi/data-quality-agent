@@ -3,6 +3,7 @@
 Usage:
     python ci/quality_gate.py --reports-dir ci/outputs/reports
     python ci/quality_gate.py --run-json ci/outputs/reports/data_quality_run_20261202_120000.json
+    python ci/quality_gate.py --max-trend-alerts 0      # also fail on changes since the last run
 
 The gate reads the run record the agent writes next to its reports
 (`data_quality_run_*.json`, the newest one by default) and checks each task's
@@ -16,6 +17,12 @@ Values are read exactly from the JSON. The gate used to regex-match the
 Markdown reports, and a pattern that stopped matching could hide a regression.
 
 The gate checks totals; ci/check_recall.py checks each planted defect by name.
+
+With --max-trend-alerts N it also fails when the run's trend comparison
+(backlog P2.2) raised more than N alerts — metrics that moved by more than
+the configured trends thresholds since the previous run of the same CSV. Use
+it where runs accumulate history (a scheduled job); each CI run here starts
+from a fresh CSV with no history, so CI does not pass it.
 
 A missing run record, task or metric is a failure: with lower bounds in
 place, a skipped check would hide a regression.
@@ -123,6 +130,25 @@ def check(record: dict, thresholds: dict[str, dict[str, tuple[int, int]]] = THRE
     return checked, failures
 
 
+def check_trends(record: dict, max_alerts: int) -> list[str]:
+    """Failures for a run whose trend comparison raised more than `max_alerts` alerts."""
+    trends = record.get("trends")
+    if trends is None:
+        print("  ❌ FAIL  trends: not in the run record (trends.enabled is false?)")
+        return ["trends: the run record has no trend comparison"]
+    if trends.get("previous_run_at") is None:
+        print("  ✅ PASS  trends: no earlier run to compare with")
+        return []
+    alerts = [c for c in trends.get("changes", []) if c.get("alert")]
+    ok = len(alerts) <= max_alerts
+    print(f"  {'✅ PASS' if ok else '❌ FAIL'}  trends: {len(alerts)} alert(s) since "
+          f"{trends['previous_run_at']} (allowed: {max_alerts})")
+    if ok:
+        return []
+    detail = ", ".join(f"{c['key']} {c['before']:g} → {c['after']:g}" for c in alerts[:10])
+    return [f"trends: {len(alerts)} alert(s) exceed the maximum {max_alerts}: {detail}"]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Data quality gate")
     parser.add_argument(
@@ -132,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Directory holding the agent's data_quality_run_*.json (newest is used)",
     )
     parser.add_argument("--run-json", type=Path, help="A specific run record to check")
+    parser.add_argument("--max-trend-alerts", type=int, default=None,
+                        help="Fail if the run raised more trend alerts than this")
     args = parser.parse_args(argv)
 
     path = args.run_json or latest_run_record(args.reports_dir)
@@ -147,6 +175,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Run record: {path}")
 
     checked, failures = check(record)
+    if args.max_trend_alerts is not None:
+        checked += 1
+        trend_failures = check_trends(record, args.max_trend_alerts)
+        failures += trend_failures
     print()
     print(f"Quality gate: {checked} checks, {len(failures)} failure(s)")
 
