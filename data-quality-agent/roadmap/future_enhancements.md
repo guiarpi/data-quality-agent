@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0 and P1 tiers done. The rest is backlog.
+**Status:** P0 and P1 tiers done; P2.1 done. The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -539,6 +539,8 @@ quality score that shows whether a prompt or model change helped or hurt.
 
 ## P2.1 — Machine-readable (JSON) report output
 
+**Status:** ✅ Done — commit `9e7ee3d` on `feature/p2-1-json-report`.
+
 **Effort:** 2–3 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** none
 
 ### Goal
@@ -568,6 +570,34 @@ checking nothing.
 
 `data_quality_run_YYYYMMDD_HHMMSS.json` per run, and a quality gate that reads
 values exactly instead of pattern-matching text.
+
+### Result
+
+- `agent/report/json_report.py` writes `data_quality_run_<stamp>.json` next to
+  the dashboard (schema version 1): UTC run time, config path and SHA-256 hash
+  (independent of key order), CSV path, sampling (method, seed, rows sampled
+  and in file), task order, and per task `ok`, `message`, `report_path`,
+  `summary` (the `TaskResult.findings` counts), `suppressed`, `resurfaced` and
+  `findings` (`raw_findings`). Output is strict JSON: NaN/NaT/NA → `null`,
+  ±infinity → `"Infinity"`/`"-Infinity"`, numpy scalars and timestamps
+  converted. `json_output.enabled` (default `true`) is in all four configs.
+- `ci/quality_gate.py` reads exact summary counts from the newest record. On
+  the CI data it read the same 13 values the regex version did. A missing
+  task or count fails, and so does a non-integer.
+- `ci/check_recall.py` reads the run's findings instead of rerunning every
+  task, so it checks what the agent actually produced: 44/44. It refuses a
+  record from a CSV whose row count differs from the manifest.
+- `tests/test_json_report.py` (44 tests): conversion of every awkward type,
+  the record on the adversarial fixture (infinities, 1e308, NaN, unicode),
+  the runner end to end, and each gate and recall failure path. Suite:
+  291 → 335.
+- 14 deliberate breaks each failed a check. These included a broken
+  always-null detector and a broken placeholder detector, both caught through
+  the JSON by recall and by the gate alone, and a runner that no longer writes
+  the record. CI sequence: 7/7 tasks, 0 warnings, recall 44/44, gate 13/13.
+- **Also fixed:** `data-quality-agent/outputs/reports/` was not gitignored, so
+  a local run's reports could be committed by accident. Generated reports
+  there and `ci/outputs/reports/*.json` are now ignored.
 
 ---
 

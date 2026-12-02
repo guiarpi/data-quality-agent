@@ -29,12 +29,12 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 
 ```bash
 pip install -r requirements-dev.txt                            # runtime + pytest + mutmut
-python -m pytest                                               # 291 tests, a few seconds
+python -m pytest                                               # 335 tests, a few seconds
 HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 7 tasks
-python ci/check_recall.py                                      # every planted defect found
-python ci/quality_gate.py                                      # CI thresholds (min and max)
+python ci/check_recall.py                                      # every planted defect in the run record
+python ci/quality_gate.py                                      # CI thresholds (min and max), from the JSON
 python -m agent.runner --config ../examples/nyc311/agent_config.yaml   # real data (needs nyc311.csv)
 python -m mutmut run && python ci/mutation_score.py            # mutation score, ~1 h (nightly in CI)
 python ci/eval_llm_dedup.py --fake                             # LLM eval offline; without --fake it calls the paid API — ask first
@@ -50,6 +50,10 @@ dashboard is written.
   `RunContext` carries `base_dir`, `config`, `sample_df`. `TaskResult` carries
   `ok`, `message`, `findings`, `report_path`, `raw_findings`.
 - New checks: add one class and one entry in `TASK_FACTORIES` in `runner.py`.
+- Each run writes `data_quality_run_<stamp>.json` (`agent/report/json_report.py`,
+  schema version 1). CI checks read it, never the Markdown. Renaming a
+  `TaskResult.findings` key breaks `ci/quality_gate.py` THRESHOLDS; bump
+  `SCHEMA_VERSION` when a record field is renamed or removed.
 - Suppression goes through `kb.check(column, issue_type, magnitude)` and the
   finding carries `observed_value` and `previously_accepted`. A new issue type
   with a size needs an entry in `MEASURES` and `DEFAULT_TOLERANCES` in
