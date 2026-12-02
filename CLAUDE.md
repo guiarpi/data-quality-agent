@@ -5,7 +5,7 @@ Project rules and context for Claude Code. Read this before changing anything.
 ## What this is
 
 A dataset-agnostic Python agent that validates a CSV against a Markdown data
-dictionary using eight checks, with a human review loop whose decisions are
+dictionary using nine checks, with a human review loop whose decisions are
 stored in a knowledge base so confirmed false positives are suppressed on later
 runs.
 
@@ -29,10 +29,10 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 
 ```bash
 pip install -r requirements-dev.txt                            # runtime + pytest + mutmut
-python -m pytest                                               # 398 tests, a few seconds
+python -m pytest                                               # 431 tests, a few seconds
 HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
-python -m agent.runner --config ci/ci_agent_config.yaml        # all 8 tasks
+python -m agent.runner --config ci/ci_agent_config.yaml        # all 9 tasks
 python ci/check_recall.py                                      # every planted defect in the run record
 python ci/quality_gate.py                                      # CI thresholds (min and max), from the JSON
 python -m agent.runner --config ../examples/nyc311/agent_config.yaml   # real data (needs nyc311.csv)
@@ -40,14 +40,17 @@ python -m mutmut run && python ci/mutation_score.py            # mutation score,
 python ci/eval_llm_dedup.py --fake                             # LLM eval offline; without --fake it calls the paid API — ask first
 ```
 
-A healthy run: all tests pass, 8/8 tasks complete, zero warnings with
+A healthy run: all tests pass, 9/9 tasks complete, zero warnings with
 `python -W always`, the recall check and quality gate both exit 0, and an HTML
 dashboard is written.
 
 ## Architecture
 
 - Every check implements `BaseTask` (`name`, `run(ctx) -> TaskResult`).
-  `RunContext` carries `base_dir`, `config`, `sample_df`. `TaskResult` carries
+  `RunContext` carries `base_dir`, `config`, `sample_df` (the primary CSV),
+  `sampling`, and `frames` (samples of the other CSVs under `datasets:`, used by
+  referential_integrity). A check that needs every row of some columns, not a
+  sample, uses `agent.sampling.load_columns`. `TaskResult` carries
   `ok`, `message`, `findings`, `report_path`, `raw_findings`.
 - New checks: add one class and one entry in `TASK_FACTORIES` in `runner.py`, then
   the parts that read its findings by task name: issue types in `MEASURES` /
