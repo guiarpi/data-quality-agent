@@ -246,6 +246,22 @@ invalid_entries:
       pattern: '^\d{4}-\d{2}$'
       description: "Contact month must be in YYYY-MM format"
 
+duplicate_rows:
+  reports_dir: "outputs/reports"
+  knowledge_base_path: "knowledge/learnings.json"
+  exact: true                 # rows identical to another row
+  near: true                  # equal after normalising case, spaces, punctuation
+  # Surrogate IDs make every row unique; leave them out of the row comparisons.
+  ignore_columns:
+    - CONTACT_ID
+    - SESSION_ID
+  keys:
+    # Rows that share these columns are flagged (the same entity recorded
+    # twice). Optional: time_column + within_seconds to flag only rows created
+    # within N seconds of the previous one.
+    - label: contact_id_unique
+      columns: [CONTACT_ID]
+
 # Knowledge base — how accepted false positives are suppressed on later runs.
 # An accepted finding stays suppressed only while its current magnitude is
 # within the value recorded at review time plus this tolerance; beyond that it

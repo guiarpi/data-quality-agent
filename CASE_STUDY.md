@@ -35,6 +35,8 @@ day. 44 columns, downloaded 1 December 2026.
 | `closed_date` earlier than `created_date` | 21 of 47,466 rows (<0.1%) | Mostly sub-minute clock differences between systems. |
 | `longitude` outliers | 1,833 rows by IQR, 686 by Z-score | The two methods disagree by a factor of almost three; see [Outliers](#other-findings-worth-noting). |
 | Dictionary coverage | 44/44 columns matched | No schema drift between published dictionary and delivered data. |
+| Same complaint, same address, each filed within 60 s of the previous | 1,404 rows (2.8%) in 973 groups | Repeat reports of one incident, often by several callers. Counting requests overstates incidents. The largest group is 12 "Loud Music/Party" reports from one address over 7 minutes. |
+| Exact duplicate requests (identical apart from `unique_key`) | 19 rows (<0.1%) in 11 groups | One group is 9 identical requests. Small, but every count and average downstream includes them. |
 
 ---
 
@@ -167,6 +169,18 @@ inflated (`facility_type` read as 99.7% null instead of 94.0%; `descriptor_2` as
 60.8% instead of 50.1%). Only empty cells are now null; strings can be opted
 back in through config.
 
+### pandas 2 truncates strings at a NUL byte
+
+The first duplicate-row check keyed each row as one string, with `\0` marking
+nulls. On NYC 311 it reported 340 exact duplicates in 197 groups, and the
+sample groups showed rows with different complaint types. pandas 2.2 cuts
+strings at a NUL byte when grouping, counting distinct values and even hashing,
+so every row with the same `created_date` and a null `closed_date` became one
+"duplicate". pandas 3 does not do this, and the synthetic CI data could not
+show it because its first column is unique. After grouping on the columns
+themselves, the count is 19 rows in 11 groups. Reading the sample groups, not
+only the totals, is what caught it.
+
 ### Codes with blanks are parsed as floats
 
 `incident_zip` has blank cells, so pandas reads it as `float64` and `11236`
@@ -252,7 +266,7 @@ self-test: if a reader's output differs, something is genuinely wrong.
 
 ## Design conclusions
 
-**The review loop is the product.** Seven checks that produce findings are
+**The review loop is the product.** Eight checks that produce findings are
 straightforward to build. The hard part is ensuring the findings stay worth
 reading by run five. Recording human review decisions and suppressing
 confirmed false positives — while they stay at the level that was accepted — is
