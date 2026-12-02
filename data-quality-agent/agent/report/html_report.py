@@ -101,6 +101,7 @@ _TASK_LABELS: dict[str, str] = {
     "invalid_entries": "Invalid Entries",
     "outliers": "Outliers",
     "categorical_cleaning": "Categorical Cleaning",
+    "duplicate_rows": "Duplicate Rows",
 }
 
 _TASK_ICONS: dict[str, str] = {
@@ -111,6 +112,7 @@ _TASK_ICONS: dict[str, str] = {
     "invalid_entries": "⚠️",
     "outliers": "📊",
     "categorical_cleaning": "🏷",
+    "duplicate_rows": "👯",
 }
 
 
@@ -221,6 +223,16 @@ def _card_metrics(
             ("fuzzy pairs", f.get("columns_with_fuzzy_pairs", 0)),
             ("low frequency", f.get("columns_with_low_frequency", 0)),
         ], _warn_if(issues))
+
+    if task_name == "duplicate_rows":
+        exact = f.get("exact_duplicate_rows", 0)
+        near = f.get("near_duplicate_rows", 0)
+        keys = f.get("key_rules_with_duplicates", 0)
+        return _with_resurfaced([
+            ("exact dup rows", exact),
+            ("near dup rows", near),
+            ("key rules", keys),
+        ], _warn_if(exact + near + keys))
 
     # Generic fallback
     items = [(k.replace("_", " "), v) for k, v in f.items() if isinstance(v, int)][:3]

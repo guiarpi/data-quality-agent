@@ -91,6 +91,13 @@ THRESHOLDS: dict[str, dict[str, tuple[int, int]]] = {
         # a few rarely assigned agents.
         "columns_with_low_frequency": (2, 3),
     },
+    "duplicate_rows": {
+        # Planted in rows 130–138; the random base data has no duplicates, so
+        # each count is exact.
+        "exact_duplicate_rows": (3, 3),
+        "near_duplicate_rows": (1, 1),
+        "key_rules_with_duplicates": (1, 1),
+    },
 }
 
 # ---------------------------------------------------------------------------

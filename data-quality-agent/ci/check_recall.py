@@ -156,6 +156,12 @@ def _low_frequency(raw: dict, d: dict) -> tuple[bool, str]:
     return False, f"{want!r} not flagged as low-frequency"
 
 
+def _duplicates(raw: dict, d: dict) -> tuple[bool, str]:
+    label = d["expected"]["label"]
+    hits = [f for f in raw.get("duplicate_rows", []) if f.get("label") == label]
+    return _count_check(hits, d["expected"].get("min_count", 1), f"{label} duplicates")
+
+
 CHECKERS: dict[tuple[str, str], Checker] = {
     ("data_dictionary", "missing_definition"): _missing_definition,
     ("data_dictionary", "type_inconsistency"): _type_inconsistency,
@@ -172,6 +178,9 @@ CHECKERS: dict[tuple[str, str], Checker] = {
     ("categorical_cleaning", "case_variants"): _case_variants,
     ("categorical_cleaning", "fuzzy_pair"): _fuzzy_pair,
     ("categorical_cleaning", "low_frequency"): _low_frequency,
+    ("duplicate_rows", "exact_duplicates"): _duplicates,
+    ("duplicate_rows", "near_duplicates"): _duplicates,
+    ("duplicate_rows", "key_duplicates"): _duplicates,
 }
 
 

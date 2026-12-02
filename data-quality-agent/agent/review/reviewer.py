@@ -442,6 +442,11 @@ def build_review_queue(raw_findings: dict[str, Any]) -> list[ReviewItem]:
                       f"({row['violation_rate']:.1%} of evaluable rows); "
                       f"examples: {', '.join(row.get('sample_values', []))}")
             add(row["label"], "impossible_value", row["rule_type"], _with_prior_note(detail, row), row)
+        for row in payload.get("duplicate_rows", []):
+            detail = (f"{row['description']} — {row['duplicate_rows']:,} duplicate row(s) "
+                      f"({row['violation_rate']:.2%}) in {row['group_count']:,} group(s)")
+            issue = {"exact": "exact_duplicate", "near": "near_duplicate"}.get(row["check"], "duplicate_key")
+            add(row["label"], issue, row["check"], _with_prior_note(detail, row), row)
     return queue
 
 

@@ -4,7 +4,7 @@ hypothesis generates tables mixing integers with gaps, floats with NaN,
 infinity and 1e308, booleans, unicode text with commas, quotes, newlines,
 padding and placeholders, dates in mixed formats and offsets, and constant
 columns — plus a random dictionary and random rules. Each table goes through
-the real path: written to CSV, read by load_sample, then all seven tasks.
+the real path: written to CSV, read by load_sample, then every task.
 No task may raise, return ok=False, or emit a warning.
 
 Profiles (HYPOTHESIS_PROFILE): "ci" (default) is derandomized so CI is

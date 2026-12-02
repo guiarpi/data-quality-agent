@@ -127,6 +127,24 @@ invalid_entries:
   #   description: "Contact month must be in YYYY-MM format"
   rules: []
 
+duplicate_rows:
+  reports_dir: "projects/new_project_template/outputs/reports"
+  knowledge_base_path: "projects/new_project_template/knowledge/learnings.json"
+  exact: true                 # rows identical to another row
+  near: true                  # equal after normalising case, spaces, punctuation
+  # Surrogate IDs or load timestamps make every row unique; list them here so
+  # they are left out of the exact and near comparisons.
+  ignore_columns: []
+  # Rows sharing these columns are flagged (the same entity recorded twice).
+  # Example:
+  #   - label: order_id_unique
+  #     columns: [order_id]
+  #   - label: resubmitted_within_60s
+  #     columns: [customer_id, request_type]
+  #     time_column: created_at
+  #     within_seconds: 60
+  keys: []
+
 # Knowledge base — how accepted false positives are suppressed on later runs.
 # An accepted finding stays suppressed only while its current magnitude is
 # within the value recorded at review time plus this tolerance; beyond that it

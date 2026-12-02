@@ -35,13 +35,22 @@ Runs both IQR (interquartile range) and Z-score methods on every numeric column 
 **7. Categorical Cleaning**
 Surfaces consistency issues in low-cardinality string columns. Detects case and whitespace variants of the same concept (e.g. `"Email"` vs `"email"` vs `"EMAIL"`), fuzzy near-duplicate labels using difflib similarity scoring (e.g. `"Amend Booking"` vs `"Amend a Booking"`), and low-frequency categories that may be noise or data entry errors. The agent surfaces candidates with similarity scores and occurrence counts — the human decides whether to merge.
 
-**8. HTML Dashboard**
+**8. Duplicate Rows**
+Finds rows recorded more than once, which every column-by-column check misses. It checks for three kinds of duplicate:
+
+- **Exact duplicates:** rows identical across all compared columns. Surrogate IDs listed in `ignore_columns` are left out of the comparison.
+- **Near duplicates:** rows that are equal once case, spaces and punctuation are normalised.
+- **Key duplicates:** rows that share configured key columns. Optionally, a time window limits these to rows created within N seconds of the previous one, e.g. a request submitted again within a minute.
+
+Each finding shows sample groups and the columns whose values differ inside them.
+
+**9. HTML Dashboard**
 After all tasks complete, the agent generates a single self-contained HTML file combining every task report into one page — KPI summary cards at the top (colour-coded green/amber by finding count), a sticky sidebar for navigation, and fully styled Markdown tables. Enabled by default; toggled with `html_report.enabled` in config.
 
-**9. LLM Semantic Deduplication (optional)**
+**10. LLM Semantic Deduplication (optional)**
 When `llm_dedup.enabled: true` is set and `ANTHROPIC_API_KEY` is present, fuzzy near-duplicate label pairs from the categorical cleaning task are sent to `claude-haiku-4-5` alongside the column's dictionary definition. The model returns a verdict (`same` / `different` / `uncertain`) and a one-line reasoning string, surfaced in both Markdown and HTML reports. Gracefully skipped when the package or key is absent.
 
-**10. CI/CD**
+**11. CI/CD**
 A GitHub Actions workflow (`.github/workflows/data_quality.yml`) runs on every push and pull request. It generates a synthetic 2,000-row CSV covering all dictionary columns, executes all quality tasks, checks that every defect planted in the data was detected (`ci/check_recall.py`), and evaluates minimum and maximum thresholds via `ci/quality_gate.py` — failing the build if a detector finds too little or too much. Reports are uploaded as downloadable workflow artifacts.
 
 Reports are written as timestamped Markdown files so every run is traceable and comparable over time.
@@ -68,6 +77,7 @@ data-quality-agent/
 │       ├── invalid_entries.py      # Enum, regex, placeholder, whitespace checks
 │       ├── outliers.py             # IQR + Z-score + temporal outlier detection
 │       ├── categorical_cleaning.py # Case variants, fuzzy near-duplicates, low-frequency
+│       ├── duplicate_rows.py       # Exact, near and key-based duplicate rows
 │       └── llm_dedup.py            # Optional LLM semantic deduplication (claude-haiku)
 ├── ci/
 │   ├── generate_ci_data.py     # Synthetic CSV + planted-defect manifest for GitHub Actions
@@ -181,6 +191,7 @@ impossible_values_report_YYYYMMDD_HHMMSS.md
 invalid_entries_report_YYYYMMDD_HHMMSS.md
 outliers_report_YYYYMMDD_HHMMSS.md
 categorical_cleaning_report_YYYYMMDD_HHMMSS.md
+duplicate_rows_report_YYYYMMDD_HHMMSS.md
 data_quality_dashboard_YYYYMMDD_HHMMSS.html   ← combined dashboard
 data_quality_run_YYYYMMDD_HHMMSS.json         ← machine-readable run record
 ```

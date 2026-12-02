@@ -153,6 +153,23 @@ categorical_cleaning:
     - location
     - taxi_pick_up_location
 
+duplicate_rows:
+  reports_dir: "../examples/nyc311/reports"
+  knowledge_base_path: "../examples/nyc311/learnings.json"
+  exact: true
+  near: true
+  # unique_key is assigned per request, so it would make every row unique.
+  ignore_columns:
+    - unique_key
+  keys:
+    # The same complaint at the same address filed again within a minute of
+    # the previous one (a chain of repeats forms one group).
+    - label: resubmitted_within_60s
+      columns: [complaint_type, descriptor, incident_address]
+      time_column: created_date
+      within_seconds: 60
+      description: "Same complaint type, descriptor and address, each created within 60 s of the previous one"
+
 # Knowledge base — how accepted false positives are suppressed on later runs.
 # An accepted finding stays suppressed only while its current magnitude is
 # within the value recorded at review time plus this tolerance; beyond that it

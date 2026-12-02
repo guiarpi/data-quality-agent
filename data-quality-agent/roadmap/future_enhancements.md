@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0 and P1 tiers done; P2.1 and P2.2 done. The rest is backlog.
+**Status:** P0 and P1 tiers done; P2.1–P2.3 done. The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -680,6 +680,8 @@ crosses a fixed threshold.
 
 ## P2.3 — Duplicate row detection
 
+**Status:** ✅ Done — commit `6353880` on `feature/p2-3-duplicate-rows`.
+
 **Effort:** 3–4 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** P1.1
 
 ### Goal
@@ -708,6 +710,48 @@ also tests the claim that adding a check takes one class and one registry entry.
 
 An eighth report, covered by recall tests from the start. On NYC 311, expected to
 find requests submitted twice within seconds.
+
+### Result
+
+- `agent/tasks/duplicate_rows.py` checks three kinds of duplicate:
+  - **exact:** identical across compared columns
+  - **near:** equal after normalising case, spaces and punctuation, but not
+    exactly equal
+  - **key:** sharing configured key columns, optionally only rows within
+    `within_seconds` of the previous one by a `time_column`
+
+  `ignore_columns` leaves surrogate IDs out of the exact and near
+  comparisons. Reports show sample groups with the columns that differ inside
+  each. Suppression is keyed on the check label (`exact`, `near`, rule label),
+  with three new rate-measured issue types, each with a 1-point tolerance.
+- **"One class and one registry entry" was not true.** It also took entries in
+  the knowledge base's `MEASURES` and `DEFAULT_TOLERANCES`, the review queue,
+  the dashboard card and trends. Without them a new check's findings never
+  reach review or the dashboard. CLAUDE.md now lists every place.
+- **CI data:** rows 130–138 hold 3 exact duplicates, 1 near duplicate and 4
+  rows reusing a `CONTACT_ID`. They are copied over existing rows, so the row
+  count and every earlier number in QUICKSTART are unchanged. Recall 47/47;
+  the gate has 3 new exact-range checks (16).
+- **NYC 311** (same 50,000-row sample as the case study):
+  - 1,404 rows (2.8%) in 973 groups had the same complaint type, descriptor
+    and address, each filed within 60 s of the previous one. The largest is
+    12 "Loud Music/Party" reports from one address over 7 minutes.
+  - 19 rows in 11 groups were identical apart from `unique_key`.
+  - Run time for all eight tasks: 21 s.
+- **Bug caught on real data:** the first version keyed rows as one string with
+  `\0` marking nulls. pandas 2.2 truncates strings at NUL when grouping, so
+  NYC 311 showed 340 false "exact duplicates". Rows are now grouped on their
+  columns, and NUL bytes in values are escaped. A regression test reproduces
+  it, and CLAUDE.md lists it under known pitfalls.
+- **Also fixed while testing:** a key rule crashed when a key value was null.
+- **Verification:**
+  - `tests/test_duplicate_rows.py` has 24 tests; duplicate_rows was also added
+    to the precision test and the task contract tests; suite 369 → 398,
+    passing on pandas 2.2.3 and 3.1.2
+  - 15 deliberate breaks each failed a check, two of them through the CI
+    gate
+  - CI sequence on both pandas versions: 8/8 tasks, 0 warnings, recall
+    47/47, gate 16/16
 
 ---
 

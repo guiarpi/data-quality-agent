@@ -121,6 +121,21 @@ categorical_cleaning:
     - SESSION_ID
     - CONTACT_ID
 
+duplicate_rows:
+  reports_dir: "ci/outputs/reports"
+  knowledge_base_path: "ci/knowledge/learnings.json"
+  exact: true
+  near: true
+  # Surrogate IDs make every row unique; leave them out of the exact and near
+  # comparisons so a contact recorded twice under two IDs is still found.
+  ignore_columns:
+    - CONTACT_ID
+    - SESSION_ID
+  keys:
+    - label: contact_id_unique
+      columns: [CONTACT_ID]
+      description: "CONTACT_ID should identify one contact"
+
 # Knowledge base — how accepted false positives are suppressed on later runs.
 # An accepted finding stays suppressed only while its current magnitude is
 # within the value recorded at review time plus this tolerance; beyond that it

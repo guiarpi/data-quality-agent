@@ -21,7 +21,12 @@ ZERO_FINDINGS = {
     "outliers": ["numeric_columns_with_outliers", "timestamp_columns_with_temporal_outliers"],
     "categorical_cleaning": ["columns_with_case_variants", "columns_with_fuzzy_pairs",
                              "columns_with_low_frequency"],
+    "duplicate_rows": ["exact_duplicate_rows", "near_duplicate_rows", "key_rules_with_duplicates"],
 }
+
+# order_id is a surrogate key: unique, and left out of the row comparisons.
+CLEAN_DUPLICATES = {"ignore_columns": ["order_id"],
+                    "keys": [{"label": "order_id_unique", "columns": ["order_id"]}]}
 
 
 @pytest.fixture
@@ -36,6 +41,7 @@ def clean(env) -> tuple[Path, Path]:
 @pytest.mark.parametrize("method", ["random", "head", "stratified"])
 def test_clean_data_produces_no_findings(env, clean, method):
     extra = {"stratify_by": "created_at"} if method == "stratified" else {}
+    env["config"]["duplicate_rows"] = {**env["config"]["duplicate_rows"], **CLEAN_DUPLICATES}
     results = run_all(env, *clean, rules=CLEAN_RULES, method=method, **extra)
     false_alarms = {
         f"{task}.{key}": results[task].findings[key]

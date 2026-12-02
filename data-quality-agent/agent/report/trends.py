@@ -124,6 +124,9 @@ def metrics_of(record: dict[str, Any]) -> dict[str, float]:
         elif task == "categorical_cleaning":
             for row in f.get("categorical_findings", []):
                 put(_key(task, "issue_count", row.get("column")), row.get("observed_value"))
+        elif task == "duplicate_rows":
+            for row in f.get("duplicate_rows", []):
+                put(_key(task, "duplicate_rate", row.get("label")), row.get("violation_rate"))
     return out
 
 
@@ -145,6 +148,8 @@ def findings_of(record: dict[str, Any]) -> set[str]:
             out |= {_key(task, f"{r.get('check_type')}_outlier", r.get("column")) for r in f.get("outliers", [])}
         elif task == "categorical_cleaning":
             out |= {_key(task, "categorical_issues", r.get("column")) for r in f.get("categorical_findings", [])}
+        elif task == "duplicate_rows":
+            out |= {_key(task, f"{r.get('check')}_duplicates", r.get("label")) for r in f.get("duplicate_rows", [])}
     return out
 
 
