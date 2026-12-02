@@ -28,14 +28,15 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 ## Commands (from the inner `data-quality-agent/` directory)
 
 ```bash
-pip install -r requirements-dev.txt                            # runtime + pytest
-python -m pytest                                               # 160 tests, a few seconds
+pip install -r requirements-dev.txt                            # runtime + pytest + mutmut
+python -m pytest                                               # 255 tests, a few seconds
 HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 7 tasks
 python ci/check_recall.py                                      # every planted defect found
 python ci/quality_gate.py                                      # CI thresholds (min and max)
 python -m agent.runner --config ../examples/nyc311/agent_config.yaml   # real data (needs nyc311.csv)
+python -m mutmut run && python ci/mutation_score.py            # mutation score, ~1 h (nightly in CI)
 ```
 
 A healthy run: all tests pass, 7/7 tasks complete, zero warnings with
@@ -68,6 +69,11 @@ dashboard is written.
 - Never test `dtype == object` to find text columns: pandas 3 reads text as the
   `str` dtype, so the check skips them all. Use `agent.tasks.dtypes.is_text_dtype`.
 - Never call `int()` on a float without guarding NaN and infinity.
+- `mutmut run "<pattern>"` (a partial run) resets every other mutant to
+  "not checked". Score only after a full `python -m mutmut run`;
+  `ci/mutation_score.py` refuses an incomplete run.
+- Shared module-level config dicts in tests must be deep-copied before a test
+  changes them: mutmut runs tests in a different order and exposed one leak.
 - `runner.py` and `reviewer.py` skip interactive prompts when stdin isn't a
   terminal. Piping input does not exercise them — test review logic with
   `ScriptedReviewSource` or `review.mode: file` instead.

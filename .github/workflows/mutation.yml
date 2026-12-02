@@ -1,0 +1,58 @@
+name: Mutation testing
+
+# Mutation testing (backlog P1.3) reruns the tests against thousands of small
+# deliberate changes to agent/tasks/ and knowledge/. It takes about an hour,
+# so it runs nightly and on demand rather than on every push.
+on:
+  schedule:
+    - cron: "0 3 * * *"   # 03:00 UTC daily
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  mutmut:
+    name: Mutation score
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            data-quality-agent/requirements.txt
+            data-quality-agent/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r data-quality-agent/requirements-dev.txt
+
+      # Settings (which code is mutated, which tests run) live in setup.cfg.
+      - name: Run mutmut
+        working-directory: data-quality-agent
+        run: python -m mutmut run
+
+      # Fails the job if the score drops below the minimums in the script.
+      - name: Check mutation score
+        working-directory: data-quality-agent
+        shell: bash   # explicit bash runs with -o pipefail, so tee keeps the exit code
+        run: |
+          python -m mutmut results > mutation_survivors.txt || true
+          python ci/mutation_score.py | tee mutation_score.txt
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-results-${{ github.run_number }}
+          path: |
+            data-quality-agent/mutation_score.txt
+            data-quality-agent/mutation_survivors.txt
+          retention-days: 30

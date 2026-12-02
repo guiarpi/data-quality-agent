@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from agent.sampling import describe_sample, load_sample
-from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.base_task import BaseTask, RunContext, TaskResult, skipped_section
 from agent.tasks.dtypes import format_number, is_text_dtype
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
@@ -491,6 +491,8 @@ def _render_report(
         lines.append("")
     else:
         lines.extend(["_No temporal outliers detected._", ""])
+
+    lines.extend(skipped_section(skipped))
 
     # Suppressed
     lines.extend(["## Suppressed by prior learnings", ""])

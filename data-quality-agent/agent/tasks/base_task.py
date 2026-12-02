@@ -44,3 +44,11 @@ class BaseTask(ABC):
     @abstractmethod
     def run(self, ctx: RunContext) -> TaskResult:
         pass
+
+
+def skipped_section(skipped: list[str]) -> list[str]:
+    """Report lines listing what was not checked and why, e.g.
+    'amount (too few non-null values: 12)'. Empty when nothing was skipped."""
+    if not skipped:
+        return []
+    return ["## Skipped", "", *(f"- {s}" for s in skipped), ""]

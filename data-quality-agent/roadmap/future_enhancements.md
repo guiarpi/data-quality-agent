@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0 tier done; P1.1 and P1.2 done. The rest is backlog.
+**Status:** P0 tier done; P1.1–P1.3 done. The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -414,6 +414,8 @@ pull request — visible, attributed and reversible — which fits the project's
 
 ## P1.3 — Mutation testing in CI
 
+**Status:** ✅ Done — commits `7c6f7f1`–`1acd3b1` on `feature/p1-3-mutation-testing`.
+
 **Effort:** 2–3 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** P0.1, P1.1
 
 ### Goal
@@ -439,6 +441,33 @@ It is the most direct answer to "how do you know your tests work?"
 
 A measured mutation score, and confidence that a silently broken detector would
 fail a test rather than reach `main`.
+
+### Result
+
+- `setup.cfg` configures mutmut 3.9 over `agent/tasks/` and `knowledge/`
+  (5,114 mutants). `ci/mutation_score.py` reports two scores: **logic** (all
+  functions except Markdown report rendering) and **overall**. It fails below
+  78% / 70%, and refuses to score an incomplete run. `.github/workflows/mutation.yml`
+  runs it nightly at 03:00 UTC and on demand; a full local run takes about an hour.
+- **First run:** 2,969 of 5,088 mutants caught (58% overall). `knowledge/` was
+  at 72%; each task's `run()` was barely tested: defaults, configured thresholds,
+  loop continuation (`continue` → `break`), the size passed to the knowledge
+  base and the reviewer's note on a resurfaced finding could all change with
+  no test failing.
+- **Added:** 23 knowledge-base tests and `tests/test_task_contracts.py`
+  (72 tests) pinning every task's contract. Suite: 160 → 255 tests.
+- **Final run:** logic 3,295/4,085 = **80.7%**, overall 3,741/5,114 = **73.2%**;
+  `knowledge/` 96.6%, `missing_values` 90.9%, `invalid_entries` 88.1%,
+  `impossible_values` 87.9%. The gate was seen to fail (exit 1) at a minimum
+  above the measured score, and on the first run's 58%.
+- **Bugs found:** an `impossible_values` or `invalid_entries` rule without a
+  `label` raised `KeyError: 'label'` and failed the whole task (now "unnamed").
+  Skip reasons ("AGENT_SITE (too few non-null values: 0)") were collected and
+  only counted; reports now list them in a "Skipped" section.
+- **Remaining survivors:** `llm_dedup` has 178 mutants and no tests (P1.4).
+  The 13 `knowledge/` survivors are equivalent (`"UTF-8"` vs `"utf-8"`, a `.get`
+  default that is never used). Most others are report-path and filename
+  defaults, timestamp formats in report file names, and report wording.
 
 ---
 
