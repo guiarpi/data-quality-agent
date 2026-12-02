@@ -20,6 +20,11 @@ html_report:
   # Set to false to skip HTML dashboard generation
   enabled: true
 
+json_output:
+  # Machine-readable run record (data_quality_run_<timestamp>.json) next to
+  # the dashboard. The CI quality gate and recall check read it.
+  enabled: true
+
 llm_dedup:
   # LLM-assisted semantic deduplication for categorical near-duplicate pairs.
   # Requires: pip install anthropic  AND  ANTHROPIC_API_KEY env variable set.

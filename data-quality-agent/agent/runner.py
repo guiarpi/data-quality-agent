@@ -10,6 +10,7 @@ import pandas as pd
 import yaml
 
 from agent.report.html_report import render_html_report
+from agent.report.json_report import build_run_record, run_record_path, write_run_record
 from agent.review.file_review import apply_pending, kb_resolver, write_pending
 from agent.review.reviewer import build_review_queue, run_review
 from agent.sampling import SamplingError, load_sample
@@ -103,6 +104,19 @@ def _prompt_task_selection(available: list[str]) -> list[str]:
             if token not in selected:
                 selected.append(token)
         return selected
+
+
+def _run_reports_dir(task_results: list[tuple[str, TaskResult]], config: dict,
+                     base_dir: Path) -> Path:
+    """Where run-level outputs go: next to the first task report, else the
+    data_dictionary reports_dir."""
+    for _, result in task_results:
+        if result.report_path:
+            return result.report_path.parent
+    dd_cfg = config.get("data_dictionary", {})
+    reports_dir = (base_dir / dd_cfg.get("reports_dir", "outputs/reports")).resolve()
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    return reports_dir
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -224,33 +238,40 @@ def main(argv: list[str] | None = None) -> int:
         task_raw_findings[task_name] = result.raw_findings
         task_results_ordered.append((task_name, result))
 
-    # ── HTML dashboard ──────────────────────────────────────────────────────
+    # ── Run outputs: HTML dashboard and JSON run record ─────────────────────
+    run_at = datetime.now(timezone.utc)
+    stamp = run_at.strftime("%Y%m%d_%H%M%S")
+    reports_dir = _run_reports_dir(task_results_ordered, config, base_dir)
+
     html_cfg = config.get("html_report", {})
     if html_cfg.get("enabled", True) and task_results_ordered:
-        # Use the reports_dir from the first task that has one, else fallback.
-        reports_dir: Path | None = None
-        for _, r in task_results_ordered:
-            if r.report_path:
-                reports_dir = r.report_path.parent
-                break
-        if reports_dir is None:
-            dd_cfg_inner = config.get("data_dictionary", {})
-            reports_dir = (base_dir / dd_cfg_inner.get("reports_dir", "outputs/reports")).resolve()
-
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        timestamp_label = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         html_path = reports_dir / f"data_quality_dashboard_{stamp}.html"
         html_path.write_text(
             render_html_report(
                 task_results=task_results_ordered,
                 config=config,
                 base_dir=base_dir,
-                timestamp=timestamp_label,
+                timestamp=run_at.strftime("%Y-%m-%d %H:%M UTC"),
                 sample_description=sample_info.describe(),
             ),
             encoding="utf-8",
         )
         print(f"\n[html_report] Dashboard: {html_path}")
+
+    json_cfg = config.get("json_output") or {}
+    if json_cfg.get("enabled", True) and task_results_ordered:
+        json_path = write_run_record(
+            run_record_path(reports_dir, stamp),
+            build_run_record(
+                task_results=task_results_ordered,
+                config=config,
+                sample_info=sample_info,
+                run_at=run_at,
+                csv_path=csv_path,
+                config_path=config_path.resolve(),
+            ),
+        )
+        print(f"[json_output] Run record: {json_path}")
 
     if task_raw_findings and review_mode != "off":
         payload = {

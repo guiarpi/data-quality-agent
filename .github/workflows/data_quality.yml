@@ -55,15 +55,16 @@ jobs:
         run: python -m agent.runner --config ci/ci_agent_config.yaml
 
       # ── Recall check ────────────────────────────────────────────────────────
-      # Fail if the agent misses any defect listed in ci/outputs/planted.json,
-      # the ground-truth manifest written by generate_ci_data.py.
+      # Fail if the agent's run record (data_quality_run_*.json) misses any
+      # defect listed in ci/outputs/planted.json, the ground-truth manifest
+      # written by generate_ci_data.py.
       - name: Check recall against planted defects
         working-directory: data-quality-agent
         run: python ci/check_recall.py
 
       # ── Quality gate ────────────────────────────────────────────────────────
-      # Parse the generated reports and fail if any issue count falls outside
-      # the (min, max) range defined in ci/quality_gate.py.
+      # Read the run record and fail if any issue count falls outside the
+      # (min, max) range defined in ci/quality_gate.py.
       - name: Evaluate quality gate
         working-directory: data-quality-agent
         run: python ci/quality_gate.py --reports-dir ci/outputs/reports

@@ -27,3 +27,7 @@ Thumbs.db
 # Mutation testing working copy and results (python -m mutmut run)
 data-quality-agent/mutants/
 data-quality-agent/mutation_*.txt
+
+# Generated agent reports (Markdown, HTML dashboard, JSON run record)
+data-quality-agent/outputs/reports/*
+!data-quality-agent/outputs/reports/.gitkeep

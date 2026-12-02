@@ -17,6 +17,11 @@ data_dictionary:
 html_report:
   enabled: true
 
+json_output:
+  # Machine-readable run record (data_quality_run_<timestamp>.json) next to
+  # the dashboard. The CI quality gate and recall check read it.
+  enabled: true
+
 llm_dedup:
   enabled: false
   model: "claude-haiku-4-5-20251001"
