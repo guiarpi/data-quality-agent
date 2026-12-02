@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0 tier done; P1.1–P1.3 done. The rest is backlog.
+**Status:** P0 and P1 tiers done. The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -473,6 +473,8 @@ fail a test rather than reach `main`.
 
 ## P1.4 — LLM component: injectable client, contract tests, eval set
 
+**Status:** ✅ Done — commits `f651228`–`f93d4d6` on `feature/p1-4-llm-contract-tests`.
+
 **Effort:** 3–4 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** none
 
 ### Goal
@@ -501,6 +503,35 @@ and judgment quality are all untested.
 
 The LLM path is covered by fast, free tests on every commit, plus an on-demand
 quality score that shows whether a prompt or model change helped or hurt.
+
+### Result
+
+- `assess_pairs(..., client=)` takes any object with `messages.create()`;
+  `build_client()` builds the real one. Each assessed pair records
+  `llm_model` (the model that answered) and, when it could not be assessed,
+  `llm_failed: True`, so a failure is no longer indistinguishable from a
+  genuine "uncertain".
+- `tests/test_llm_dedup.py` (36 tests, no network) covers a valid answer, code
+  fences, a thinking block before the text, malformed JSON, truncation at
+  `max_tokens`, out-of-set and non-string verdicts, refusal, empty content,
+  timeout, connection and server errors, and a partial batch failure, plus
+  the task end to end. 14 deliberate breaks of `llm_dedup.py` each made the
+  suite fail. Suite: 255 → 291 tests.
+- **Bugs fixed:** a refusal (empty content) or a response that starts with a
+  thinking block was read as `content[0].text` and failed with an unrelated
+  error; failed calls did not count toward `max_pairs_per_column`, so a column
+  whose calls all timed out made more calls than configured.
+- **Eval set:** `ci/llm_dedup_eval_set.py`, 42 pairs (21 same / 21 different,
+  16 hard). `ci/eval_llm_dedup.py` reports agreement, coverage and accuracy
+  overall and for hard and easy cases, plus every disagreement. `--fake`
+  (always "same") scores 50%, the floor to beat.
+- **Not yet measured:** the eval has not been run against the real API. It
+  costs money, so it waits for the owner's go-ahead. No model score is stated
+  until a run produces one.
+- **Found, not changed:** `min_similarity` (default 0.70) is documented as
+  letting the LLM see borderline pairs, but `categorical_cleaning` passes only
+  pairs at or above its own `similarity_threshold` (0.85), so pairs between
+  0.70 and 0.85 never reach the model.
 
 ---
 
