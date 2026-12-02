@@ -10,7 +10,7 @@ import pandas as pd
 
 from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
-from agent.tasks.dtypes import is_text_dtype
+from agent.tasks.dtypes import format_number, is_text_dtype
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
     KnowledgeBase,
@@ -29,10 +29,19 @@ def _iqr_outliers(
     series: pd.Series,
     multiplier: float,
 ) -> dict[str, Any]:
-    """Return IQR outlier stats for a numeric series (non-null values only)."""
+    """Return IQR outlier stats for a numeric series (non-null values only).
+
+    Quartiles come from finite values; +/-inf then fall outside the fences and
+    are flagged. Computing quartiles over infinities gives inf - inf = NaN
+    fences, which silently flagged nothing.
+    """
     s = pd.to_numeric(series, errors="coerce").dropna()
-    q1 = float(s.quantile(0.25))
-    q3 = float(s.quantile(0.75))
+    finite = s[np.isfinite(s)]
+    if finite.empty:
+        return {"fence_low": "—", "fence_high": "—", "low_count": 0, "high_count": 0,
+                "total": 0, "rate": 0.0, "sample_low": [], "sample_high": []}
+    q1 = float(finite.quantile(0.25))
+    q3 = float(finite.quantile(0.75))
     iqr = q3 - q1
 
     if iqr == 0:
@@ -66,10 +75,19 @@ def _zscore_outliers(
     series: pd.Series,
     threshold: float,
 ) -> dict[str, Any]:
-    """Return Z-score outlier stats for a numeric series (non-null values only)."""
+    """Return Z-score outlier stats for a numeric series (non-null values only).
+
+    Mean and std come from finite values, so +/-inf get an infinite z-score
+    and are flagged; computed over infinities, std was non-finite and the
+    check returned nothing at all.
+    """
     s = pd.to_numeric(series, errors="coerce").dropna()
-    mean = float(s.mean())
-    std = float(s.std())
+    finite = s[np.isfinite(s)]
+    # Huge finite magnitudes (1e308) can still overflow the sum; the guard
+    # below handles a non-finite result, so the numpy warning is noise.
+    with np.errstate(invalid="ignore", over="ignore"):
+        mean = float(finite.mean()) if not finite.empty else math.nan
+        std = float(finite.std()) if len(finite) > 1 else math.nan
 
     # A zero, NaN or infinite std makes Z-scores meaningless (constant column,
     # a single non-null value, or overflow from extreme magnitudes).
@@ -149,22 +167,8 @@ def _temporal_outliers(
 # ---------------------------------------------------------------------------
 
 def _fmt(v: Any) -> str:
-    """Format a value for display.
-
-    Guards against non-finite floats: int(inf) raises OverflowError and
-    int(nan) raises ValueError, so both are short-circuited before any
-    integer conversion is attempted. Extreme magnitudes (e.g. 1e308) can
-    overflow to inf during mean/std aggregation on real-world data.
-    """
-    if isinstance(v, float):
-        if math.isnan(v):
-            return "NaN"
-        if math.isinf(v):
-            return "Infinity" if v > 0 else "-Infinity"
-        if v == int(v):
-            return str(int(v))
-        return str(round(v, 4))
-    return str(v)
+    """Format a value for display (see agent.tasks.dtypes.format_number)."""
+    return format_number(v)
 
 
 def _col_casefold(df: pd.DataFrame) -> dict[str, str]:

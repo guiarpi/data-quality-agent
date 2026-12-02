@@ -77,7 +77,7 @@ data-quality-agent/
 │   └── agent_config.yaml       # Default thresholds and paths — no code changes to reconfigure
 ├── knowledge/
 │   └── knowledge_base.py       # learnings.json; suppression within tolerance of the accepted level
-├── tests/                      # pytest suite (pip install -r requirements-dev.txt)
+├── tests/                      # pytest: unit, precision, adversarial, property-based (hypothesis)
 ├── projects/
 │   └── new_project_template/   # Copy this to create an isolated per-project config
 ├── outputs/

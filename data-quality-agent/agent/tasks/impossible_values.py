@@ -8,6 +8,7 @@ import pandas as pd
 
 from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.dtypes import to_utc_datetime
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
     KnowledgeBase,
@@ -88,16 +89,8 @@ def _eval_date_order(
     if not _col_present(df, earlier_col) or not _col_present(df, later_col):
         return None
 
-    try:
-        earlier = pd.to_datetime(
-            _get_col(df, earlier_col), errors="coerce", format="mixed", utc=True
-        )
-        later = pd.to_datetime(
-            _get_col(df, later_col), errors="coerce", format="mixed", utc=True
-        )
-    except TypeError:
-        earlier = pd.to_datetime(_get_col(df, earlier_col), errors="coerce", utc=True)
-        later = pd.to_datetime(_get_col(df, later_col), errors="coerce", utc=True)
+    earlier = to_utc_datetime(_get_col(df, earlier_col))
+    later = to_utc_datetime(_get_col(df, later_col))
 
     # Only evaluate rows where both values are non-null.
     both_present = earlier.notna() & later.notna()

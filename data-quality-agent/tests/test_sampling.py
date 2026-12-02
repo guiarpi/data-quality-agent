@@ -13,7 +13,6 @@ from agent.sampling import SamplingError, _allocate, load_sample
 from agent.tasks.base_task import RunContext
 from agent.tasks.invalid_entries import InvalidEntriesTask
 from agent.tasks.missing_values import MissingValuesTask
-from tests.test_suppression_end_to_end import env  # noqa: F401
 
 N_FILE = 12_000
 

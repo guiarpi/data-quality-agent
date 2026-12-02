@@ -29,7 +29,8 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 
 ```bash
 pip install -r requirements-dev.txt                            # runtime + pytest
-python -m pytest                                               # unit + end-to-end tests
+python -m pytest                                               # 148 tests, a few seconds
+HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 7 tasks
 python ci/check_recall.py                                      # every planted defect found
@@ -94,10 +95,15 @@ Items have IDs (P0.1, P0.2 … P3.2) and are ordered by priority.
 ## Verification — required before calling an item done
 
 1. `python -m pytest` passes, and the full CI command sequence above runs
-   cleanly with `python -W always`. New behaviour gets tests in `tests/`.
+   cleanly with `python -W always`. New behaviour gets tests in `tests/`:
+   unit tests in `test_detectors.py`, and a clean-data case in
+   `test_precision.py` if the change could create false positives. Test data
+   lives as code in `tests/fixtures.py` — never as committed CSV files.
 2. For any change to a detector or the gate: deliberately break the relevant
-   detector, confirm CI or a test now **fails**, then restore it. A check that
-   has never been seen to fail is not trusted.
+   detector, confirm CI or a test now **fails**, then restore it. Run these
+   experiments with `python -B` (or `PYTHONDONTWRITEBYTECODE=1`): restoring a
+   file within the same second can leave a stale `.pyc` of the broken version.
+   A check that has never been seen to fail is not trusted.
 3. Report what you ran and the actual output — not "should work".
 
 ## Git rules

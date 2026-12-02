@@ -9,6 +9,7 @@ import pandas as pd
 
 from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.dtypes import to_utc_datetime
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
     KnowledgeBase,
@@ -111,12 +112,9 @@ def _check_timestamp(series: pd.Series, threshold: float) -> tuple[bool, str, fl
     s = series.dropna()
     if s.empty:
         return True, "all null (handled by missing values task)", 0.0
-    # utc=True avoids object-dtype results (and a FutureWarning) when the
-    # column mixes UTC offsets; we only measure parse success rate here.
-    try:
-        parsed = pd.to_datetime(s, errors="coerce", format="mixed", utc=True)
-    except (TypeError, ValueError):
-        parsed = pd.to_datetime(s, errors="coerce", utc=True)
+    # Dates are parsed from text only, as UTC (mixed offsets otherwise give
+    # object dtype); we only measure the parse success rate here.
+    parsed = to_utc_datetime(s)
     fail_rate = parsed.isna().sum() / len(s)
     if fail_rate >= threshold:
         sample = s[parsed.isna()].astype(str).head(5).tolist()

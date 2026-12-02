@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import math
+
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
+from agent.tasks.dtypes import format_number
 
 # Thresholds used in semantic type inference
 _DEFAULT_CATEGORICAL_MAX = 20       # distinct values ≤ this → likely categorical
@@ -120,7 +124,9 @@ def _column_stats(series: pd.Series, semantic_type: str, sample_count: int) -> d
         if not numeric.empty:
             stats["min"] = _fmt(numeric.min())
             stats["max"] = _fmt(numeric.max())
-            stats["mean"] = _fmt(round(float(numeric.mean()), 4))
+            with np.errstate(invalid="ignore", over="ignore"):
+                mean = float(numeric.mean())
+            stats["mean"] = _fmt(round(mean, 4) if math.isfinite(mean) else mean)
 
     elif semantic_type == "timestamp":
         try:
@@ -141,10 +147,12 @@ def _column_stats(series: pd.Series, semantic_type: str, sample_count: int) -> d
 
 
 def _fmt(v: Any) -> str:
-    """Format a numeric value for display, stripping unnecessary decimals."""
-    if isinstance(v, float) and v == int(v):
-        return str(int(v))
-    return str(v)
+    """Format a numeric value for display (see agent.tasks.dtypes.format_number).
+
+    The previous version called int(v) unguarded and crashed the whole run on
+    any decimal column containing infinity.
+    """
+    return format_number(v)
 
 
 def _profile_column(
