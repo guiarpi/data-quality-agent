@@ -170,6 +170,27 @@ duplicate_rows:
       within_seconds: 60
       description: "Same complaint type, descriptor and address, each created within 60 s of the previous one"
 
+# NYC 311 ships as one file, so no relationships are declared. Other CSVs, by name, for referential_integrity. The primary CSV
+# (data_dictionary.csv_path) is called "primary". Example:
+#   datasets:
+#     agents:
+#       csv_path: "data/agents.csv"
+datasets: {}
+
+referential_integrity:
+  reports_dir: "../examples/nyc311/reports"
+  knowledge_base_path: "../examples/nyc311/learnings.json"
+  # Each relationship: child key columns that must exist in the parent. The
+  # parent's key columns are read in full (not sampled). Example:
+  #   - label: contact_agent
+  #     child: primary              # or a name under datasets
+  #     child_columns: [AGENT_ID]
+  #     parent: agents
+  #     parent_columns: [AGENT_ID]  # default: same as child_columns
+  #     cardinality: many_to_one    # or one_to_one
+  #     optional: false             # true: empty child keys are allowed
+  relationships: []
+
 # Knowledge base — how accepted false positives are suppressed on later runs.
 # An accepted finding stays suppressed only while its current magnitude is
 # within the value recorded at review time plus this tolerance; beyond that it

@@ -162,6 +162,13 @@ def _duplicates(raw: dict, d: dict) -> tuple[bool, str]:
     return _count_check(hits, d["expected"].get("min_count", 1), f"{label} duplicates")
 
 
+def _relationship(raw: dict, d: dict) -> tuple[bool, str]:
+    label, issue = d["expected"]["label"], d["defect"]
+    hits = [f for f in raw.get("referential_integrity", [])
+            if f.get("label") == label and f.get("issue") == issue]
+    return _count_check(hits, d["expected"].get("min_count", 1), f"{label} {issue}")
+
+
 CHECKERS: dict[tuple[str, str], Checker] = {
     ("data_dictionary", "missing_definition"): _missing_definition,
     ("data_dictionary", "type_inconsistency"): _type_inconsistency,
@@ -181,6 +188,8 @@ CHECKERS: dict[tuple[str, str], Checker] = {
     ("duplicate_rows", "exact_duplicates"): _duplicates,
     ("duplicate_rows", "near_duplicates"): _duplicates,
     ("duplicate_rows", "key_duplicates"): _duplicates,
+    ("referential_integrity", "orphan_key"): _relationship,
+    ("referential_integrity", "parent_key_not_unique"): _relationship,
 }
 
 

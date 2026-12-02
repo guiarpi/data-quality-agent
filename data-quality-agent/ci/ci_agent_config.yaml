@@ -136,6 +136,31 @@ duplicate_rows:
       columns: [CONTACT_ID]
       description: "CONTACT_ID should identify one contact"
 
+# Other CSVs, by name, for referential_integrity. The primary CSV is
+# data_dictionary.csv_path, referred to as "primary".
+datasets:
+  agents:
+    csv_path: "ci/outputs/agents_ci.csv"
+
+referential_integrity:
+  reports_dir: "ci/outputs/reports"
+  knowledge_base_path: "ci/knowledge/learnings.json"
+  relationships:
+    - label: contact_agent
+      child: primary
+      child_columns: [AGENT_ID]
+      parent: agents
+      parent_columns: [AGENT_ID]
+      cardinality: many_to_one      # each contact has one agent
+      optional: false               # every contact must have an agent
+    - label: previous_agent
+      child: primary
+      child_columns: [PREVIOUS_AGENT_ID]
+      parent: agents
+      parent_columns: [AGENT_ID]
+      cardinality: many_to_one
+      optional: true                # only transferred contacts have one
+
 # Knowledge base — how accepted false positives are suppressed on later runs.
 # An accepted finding stays suppressed only while its current magnitude is
 # within the value recorded at review time plus this tolerance; beyond that it
