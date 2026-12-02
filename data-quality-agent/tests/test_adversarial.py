@@ -88,7 +88,7 @@ def test_data_types_survives_infinity_in_a_decimal_column(tmp_path):
     df = pd.DataFrame({"x": [float(i % 25) + 0.5 for i in range(100)] + [np.inf, -np.inf]})
     ctx = RunContext(base_dir=tmp_path, sample_df=df, config={
         "data_dictionary": {"csv_path": "x.csv"}, "data_types": {"reports_dir": str(tmp_path)}})
-    with contextlib.redirect_stdout(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()), _no_warnings():
         result = DataTypesTask().run(ctx)
     [profile] = result.raw_findings["profiles"]
     assert profile["semantic_type"] == "decimal"

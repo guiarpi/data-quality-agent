@@ -213,6 +213,11 @@ def test_min_violation_rate_boundary(env, min_rate, reported):
 # ═══ invalid_entries ════════════════════════════════════════════════════════
 
 
+def test_enum_is_case_insensitive_by_default():
+    df = pd.DataFrame({"c": ["Email", "EMAIL", "email"]})
+    assert ie._eval_enum(df, {"label": "e", "column": "c", "allowed": ["email"]})["violation_count"] == 0
+
+
 @pytest.mark.parametrize("case_insensitive, expected", [(True, 0), (False, 2)])
 def test_enum_case_sensitivity(case_insensitive, expected):
     df = pd.DataFrame({"c": ["Email", "EMAIL", "email"]})
@@ -338,11 +343,15 @@ def test_categorical_task_respects_cardinality_and_type(env):
 def test_iqr_and_zscore_flag_infinities_instead_of_going_blind():
     """Quartiles/std over inf gave NaN fences and a non-finite std, so
     neither method flagged anything — not even the infinities."""
-    s = pd.Series([float(i % 10) for i in range(50)] + [np.inf, -np.inf])
-    iqr = ol._iqr_outliers(s, 1.5)
-    z = ol._zscore_outliers(s, 3.0)
-    assert (iqr["low_count"], iqr["high_count"]) == (1, 1)
-    assert (z["low_count"], z["high_count"]) == (1, 1)
+    # Over a quarter of the values infinite: the old quartiles were -inf and
+    # inf, so the fences became NaN.
+    s = pd.Series([float(i % 10) for i in range(20)] + [np.inf] * 12 + [-np.inf] * 12)
+    with np.errstate(invalid="ignore"):                                 # the bug's precondition:
+        assert not np.isfinite(s.quantile(0.75) - s.quantile(0.25))     # quartiles over inf give NaN
+    iqr = _assert_no_warnings(ol._iqr_outliers, s, 1.5)
+    z = _assert_no_warnings(ol._zscore_outliers, s, 3.0)
+    assert (iqr["low_count"], iqr["high_count"]) == (12, 12)
+    assert (z["low_count"], z["high_count"]) == (12, 12)
 
 
 def test_iqr_of_only_infinities_is_empty():
