@@ -144,3 +144,14 @@ sampling:
   # Only empty cells are null by default, so strings like "N/A" or "NULL" reach
   # the placeholder check. List strings here to treat them as null instead.
   na_values: []
+
+# Review — how findings get a human decision after each run.
+#   terminal  (default) interactive prompts; skipped when stdin is not a terminal
+#   file      findings needing a decision are written to pending_review.yaml;
+#             fill in decision (accept | reject | exception | skip), note and
+#             reviewer — e.g. in a pull request — and the next run applies them
+#   off       no review step
+review:
+  mode: terminal
+  # Default: pending_review.yaml next to the knowledge base.
+  # pending_path: "knowledge/pending_review.yaml"

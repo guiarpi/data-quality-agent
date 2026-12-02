@@ -1,9 +1,21 @@
+"""Human review of findings, and recording the decisions as learnings.
+
+Decisions come from a ReviewSource:
+  TerminalReviewSource  interactive prompts (the original behaviour)
+  ScriptedReviewSource  decisions supplied in code, for tests
+  file-based review     see agent/review/file_review.py — findings are written
+                        to pending_review.yaml and decisions applied next run
+
+Whatever the source, apply_decision() is the one place a decision becomes a
+learning in the knowledge base.
+"""
 from __future__ import annotations
 
 import difflib
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from knowledge.knowledge_base import KnowledgeBase, describe_previously_accepted
 
@@ -154,6 +166,188 @@ def _pick_suggestion(suggestions: list[tuple[str, float]]) -> str | None:
         print(f"  Please enter a number between 1 and {len(suggestions)}, or n.")
 
 
+# ── Review items and decisions ──────────────────────────────────────────────
+
+
+@dataclass
+class ReviewItem:
+    """One finding awaiting a human decision."""
+
+    task_name: str
+    column: str | None
+    issue_type: str
+    expected_type: str
+    detail: str
+    context: dict[str, Any] = field(default_factory=dict)
+    observed_value: float | None = None
+    previously_accepted: dict[str, Any] | None = None
+
+    @property
+    def key(self) -> str:
+        """Stable id, e.g. 'missing_values:high_null:notes'."""
+        return f"{self.task_name}:{self.issue_type}:{self.column}"
+
+
+@dataclass
+class Decision:
+    """A reviewer's decision. resolution is a knowledge-base resolution, or
+    'skip' to decide later."""
+
+    resolution: str
+    note: str = ""
+    reviewed_by: str | None = None
+    rename: tuple[str, str] | None = None  # (old, new) dictionary names, for naming fixes
+
+
+class ReviewSource(Protocol):
+    """Supplies decisions. decide() returns None to stop the review."""
+
+    name: str
+
+    def decide(self, item: ReviewItem, kb: KnowledgeBase, index: int, total: int) -> Decision | None:
+        ...
+
+
+def apply_decision(kb: KnowledgeBase, item: ReviewItem, decision: Decision, source: str) -> bool:
+    """Record a decision as a learning. Returns True if a learning was added."""
+    if decision.resolution == "skip":
+        return False
+    if decision.resolution == "naming_mismatch_fixed":
+        if decision.rename is None:
+            raise ValueError("a naming fix needs rename=(old, new)")
+        old_name, new_name = decision.rename
+        if not _apply_dictionary_fix(Path(item.context["dict_path"]), old_name, new_name):
+            print(f"  Could not find '{old_name}' in the dictionary — no changes made.")
+            return False
+    kb.add_learning(
+        column_name=item.column,
+        issue_type=item.issue_type,
+        expected_type=item.expected_type,
+        detail=item.detail,
+        resolution=decision.resolution,
+        note=decision.note,
+        observed_value=item.observed_value,
+        reviewed_by=decision.reviewed_by,
+        review_source=source,
+    )
+    return True
+
+
+def needs_review(kb: KnowledgeBase, item: ReviewItem) -> bool:
+    """True if nobody has decided on this finding yet, or it resurfaced after
+    being accepted (now worse, or due for re-review)."""
+    return item.previously_accepted is not None or kb.latest(item.column, item.issue_type) is None
+
+
+# ── Sources ─────────────────────────────────────────────────────────────────
+
+
+class ScriptedReviewSource:
+    """Decisions supplied in code, keyed by ReviewItem.key; others are skipped."""
+
+    name = "scripted"
+
+    def __init__(self, decisions: dict[str, Decision]) -> None:
+        self.decisions = decisions
+        self.seen: list[str] = []
+
+    def decide(self, item: ReviewItem, kb: KnowledgeBase, index: int, total: int) -> Decision | None:
+        self.seen.append(item.key)
+        return self.decisions.get(item.key, Decision("skip"))
+
+
+class TerminalReviewSource:
+    """Interactive terminal prompts — the agent's original review loop."""
+
+    name = "terminal"
+
+    def decide(self, item: ReviewItem, kb: KnowledgeBase, index: int, total: int) -> Decision | None:
+        column, issue_type = item.column, item.issue_type
+        print()
+        print(_DIVIDER)
+        print(f"  Finding {index} of {total}  —  {issue_type}")
+        print(f"  Task     : {item.task_name}")
+        print(f"  Column   : {column or '(n/a)'}")
+        print(f"  Expected : {item.expected_type}")
+        print(f"  Detail   : {item.detail}")
+        if item.previously_accepted:
+            print(f"  {describe_previously_accepted(item.previously_accepted)}")
+
+        # Fuzzy suggestions decide whether to offer the [m] dictionary-fix option.
+        suggestions: list[tuple[str, float]] = []
+        fix_label = ""
+        if column and issue_type == "missing_definition":
+            suggestions = _find_close_matches(column, item.context.get("dict_variables", []))
+            if suggestions:
+                print()
+                print("  Possible matches in the dictionary:")
+                for orig, score in suggestions:
+                    print(f"    → {orig}  ({score:.0%} similar)")
+                print("  This may be a naming mismatch — verify before marking as confirmed issue.")
+                fix_label = f"rename '{suggestions[0][0]}' → '{column}' in the dictionary"
+        elif column and issue_type == "dictionary_only":
+            suggestions = _find_close_matches(column, item.context.get("csv_columns", []))
+            if suggestions:
+                print()
+                print("  Possible matches in the CSV:")
+                for orig, score in suggestions:
+                    print(f"    → {orig}  ({score:.0%} similar)")
+                print("  This may be a naming mismatch — verify before marking as confirmed issue.")
+                fix_label = f"rename '{column}' → '{suggestions[0][0]}' in the dictionary"
+
+        # A finding that resurfaced after acceptance needs a fresh decision, so
+        # it skips the "already reviewed" shortcut.
+        if item.previously_accepted is None and _already_reviewed(kb, column, issue_type):
+            existing_note = kb.get_note(column, issue_type)
+            print()
+            print("  [already reviewed in a prior session]", end="")
+            if existing_note:
+                print(f"  Note: {existing_note}", end="")
+            print()
+            try:
+                again = input("  Re-review? [y/N]: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return Decision("skip")
+            if again != "y":
+                return Decision("skip")
+
+        resolution = _prompt_resolution(show_fix_option=bool(suggestions), fix_label=fix_label)
+        if resolution is None:
+            return None  # quit
+        if resolution == "skip":
+            return Decision("skip")
+
+        if resolution == "fix_dictionary":
+            chosen = _pick_suggestion(suggestions)
+            if chosen is None:
+                print("  No match selected — skipping.")
+                return Decision("skip")
+            # missing_definition: the dictionary has the wrong name — rename it
+            # to match the CSV. dictionary_only: rename the dictionary entry to
+            # the CSV's name.
+            old_name, new_name = (chosen, column) if issue_type == "missing_definition" else (column, chosen)
+            print()
+            print(f"  Will rename '{old_name}' → '{new_name}'")
+            print(f"  in: {item.context['dict_path']}")
+            print()
+            try:
+                confirm = input("  Confirm? [y/N]: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return Decision("skip")
+            if confirm != "y":
+                print("  Cancelled.")
+                return Decision("skip")
+            return Decision(
+                "naming_mismatch_fixed",
+                note=f"Renamed '{old_name}' → '{new_name}' in dictionary",
+                rename=(old_name, new_name),
+            )
+
+        return Decision(resolution, note=_prompt_note())
+
+
 def _review_finding(
     *,
     kb: KnowledgeBase,
@@ -168,405 +362,148 @@ def _review_finding(
     observed_value: float | None = None,
     previously_accepted: dict[str, Any] | None = None,
 ) -> bool:
-    """Show one finding and collect the human's response.
-    Returns False if the reviewer chose to quit, True otherwise.
-
-    `observed_value` is stored with the decision, so an accepted false
-    positive is only suppressed while it stays near this level.
-    """
-    print()
-    print(_DIVIDER)
-    print(f"  Finding {index} of {total}  —  {issue_type}")
-    print(f"  Task     : {task_name}")
-    print(f"  Column   : {column or '(n/a)'}")
-    print(f"  Expected : {expected_type}")
-    print(f"  Detail   : {detail}")
-    if previously_accepted:
-        print(f"  {describe_previously_accepted(previously_accepted)}")
-
-    # Compute fuzzy suggestions and determine whether to offer the [m] option.
-    suggestions: list[tuple[str, float]] = []
-    fix_label = ""
-
-    if column and issue_type == "missing_definition":
-        suggestions = _find_close_matches(column, context.get("dict_variables", []))
-        if suggestions:
-            print()
-            print("  Possible matches in the dictionary:")
-            for orig, score in suggestions:
-                print(f"    → {orig}  ({score:.0%} similar)")
-            print("  This may be a naming mismatch — verify before marking as confirmed issue.")
-            # Build the label for [m] using the best match.
-            best = suggestions[0][0]
-            fix_label = f"rename '{best}' → '{column}' in the dictionary"
-
-    elif column and issue_type == "dictionary_only":
-        suggestions = _find_close_matches(column, context.get("csv_columns", []))
-        if suggestions:
-            print()
-            print("  Possible matches in the CSV:")
-            for orig, score in suggestions:
-                print(f"    → {orig}  ({score:.0%} similar)")
-            print("  This may be a naming mismatch — verify before marking as confirmed issue.")
-            best = suggestions[0][0]
-            fix_label = f"rename '{column}' → '{best}' in the dictionary"
-
-    # A finding that resurfaced after acceptance needs a fresh decision, so it
-    # skips the "already reviewed" shortcut.
-    already = previously_accepted is None and _already_reviewed(kb, column, issue_type)
-    if already:
-        existing_note = kb.get_note(column, issue_type)
-        print()
-        print("  [already reviewed in a prior session]", end="")
-        if existing_note:
-            print(f"  Note: {existing_note}", end="")
-        print()
-        try:
-            again = input("  Re-review? [y/N]: ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return True
-        if again != "y":
-            return True
-
-    resolution = _prompt_resolution(
-        show_fix_option=bool(suggestions),
-        fix_label=fix_label,
-    )
-
-    if resolution is None:
-        return False  # quit signal
-    if resolution == "skip":
-        return True
-
-    # --- Dictionary fix path ---
-    if resolution == "fix_dictionary":
-        chosen = _pick_suggestion(suggestions)
-        if chosen is None:
-            print("  No match selected — skipping.")
-            return True
-
-        dict_path = Path(context["dict_path"])
-
-        # Determine old/new names based on issue type.
-        if issue_type == "missing_definition":
-            # Dictionary has the wrong name; rename it to match the CSV.
-            old_name, new_name = chosen, column
-        else:
-            # dictionary_only: dictionary name is fine; CSV has different name.
-            # We still update the dictionary to match the CSV column name.
-            old_name, new_name = column, chosen
-
-        print()
-        print(f"  Will rename '{old_name}' → '{new_name}'")
-        print(f"  in: {dict_path}")
-        print()
-
-        try:
-            confirm = input("  Confirm? [y/N]: ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return True
-
-        if confirm != "y":
-            print("  Cancelled.")
-            return True
-
-        success = _apply_dictionary_fix(dict_path, old_name, new_name)
-        if not success:
-            print(f"  Could not find '{old_name}' in the dictionary — no changes made.")
-            return True
-
-        note = f"Renamed '{old_name}' → '{new_name}' in dictionary"
-        kb.add_learning(
-            column_name=column,
-            issue_type=issue_type,
-            expected_type=expected_type,
-            detail=detail,
-            resolution="naming_mismatch_fixed",
-            note=note,
-        )
-        print(f"  Dictionary updated. Learning recorded.")
-        return True
-
-    # --- Standard resolution path ---
-    note = _prompt_note()
-    kb.add_learning(
-        column_name=column,
-        issue_type=issue_type,
-        expected_type=expected_type,
-        detail=detail,
-        resolution=resolution,
-        note=note,
-        observed_value=observed_value,
-    )
-    print(f"  Saved — {resolution}.")
+    """Review one finding in the terminal. Returns False if the reviewer quit."""
+    item = ReviewItem(task_name, column, issue_type, expected_type, detail, context,
+                      observed_value, previously_accepted)
+    decision = TerminalReviewSource().decide(item, kb, index, total)
+    if decision is None:
+        return False
+    if apply_decision(kb, item, decision, "terminal"):
+        label = "Dictionary updated. Learning recorded." if decision.rename else f"Saved — {decision.resolution}."
+        print(f"  {label}")
     return True
 
 
-def run_review(raw_findings: dict[str, Any]) -> int:
-    """Interactive terminal review loop.
+# ── Building the queue from task results ────────────────────────────────────
 
-    Iterates through all findings from the last run, shows each one to the
-    human, and records their decision in the knowledge base.
 
-    Parameters
-    ----------
-    raw_findings : dict, either:
-        - Legacy flat finding payload
-        - Structured payload:
-          { "task_order": [...], "task_results": { "<task_name>": { ...raw... } } }
-
-    Returns
-    -------
-    int : number of new learnings recorded in this session.
-    """
-    if not sys.stdin.isatty():
-        # Non-interactive environment (e.g. piped output, CI). Skip review.
-        return 0
-
+def _task_payloads(raw_findings: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     task_results = raw_findings.get("task_results")
     if isinstance(task_results, dict):
-        task_order_raw = raw_findings.get("task_order", list(task_results.keys()))
-        task_order = [t for t in task_order_raw if t in task_results]
-        if not task_order:
-            task_order = list(task_results.keys())
-        task_payloads = [(task_name, task_results[task_name]) for task_name in task_order]
-    else:
-        # Backward compatibility for older merged/flat payloads.
-        task_payloads: list[tuple[str, dict[str, Any]]] = []
-        if any(k in raw_findings for k in ("missing_defs", "extra_dict_vars", "inconsistencies")):
-            task_payloads.append(("data_dictionary", raw_findings))
-        if any(k in raw_findings for k in ("always_null", "high_null")):
-            task_payloads.append(("missing_values", raw_findings))
-        if not task_payloads:
-            task_payloads.append(("unknown", raw_findings))
+        order = [t for t in raw_findings.get("task_order", list(task_results)) if t in task_results]
+        return [(name, task_results[name]) for name in (order or list(task_results))]
+    # Backward compatibility for older merged/flat payloads.
+    payloads: list[tuple[str, dict[str, Any]]] = []
+    if any(k in raw_findings for k in ("missing_defs", "extra_dict_vars", "inconsistencies")):
+        payloads.append(("data_dictionary", raw_findings))
+    if any(k in raw_findings for k in ("always_null", "high_null")):
+        payloads.append(("missing_values", raw_findings))
+    return payloads or [("unknown", raw_findings)]
 
-    kb_path = None
-    for _task_name, payload in task_payloads:
-        if payload.get("kb_path"):
-            kb_path = payload["kb_path"]
-            break
-    if not kb_path:
-        print("\nNo knowledge-base path in findings payload; skipping review.")
-        return 0
 
-    kb = KnowledgeBase.from_config(Path(kb_path), raw_findings.get("config") or {})
+def _with_prior_note(detail: str, row: dict[str, Any]) -> str:
+    return detail + (f" [Prior note: {row['prior_note']}]" if row.get("prior_note") else "")
 
-    queue: list[dict[str, Any]] = []
 
-    for task_name, payload in task_payloads:
+def build_review_queue(raw_findings: dict[str, Any]) -> list[ReviewItem]:
+    """Turn the runner's task results into a list of ReviewItems."""
+    queue: list[ReviewItem] = []
+    for task, payload in _task_payloads(raw_findings):
+        def add(column, issue_type, expected, detail, row=None):
+            row = row or {}
+            queue.append(ReviewItem(task, column, issue_type, expected, detail, payload,
+                                    row.get("observed_value"), row.get("previously_accepted")))
+
         for col in payload.get("missing_defs", []):
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "context": payload,
-                    "column": col,
-                    "issue_type": "missing_definition",
-                    "expected_type": "—",
-                    "detail": "Column exists in CSV but has no dictionary entry",
-                }
-            )
-
+            add(col, "missing_definition", "—", "Column exists in CSV but has no dictionary entry")
         for var in payload.get("extra_dict_vars", []):
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "context": payload,
-                    "column": var,
-                    "issue_type": "dictionary_only",
-                    "expected_type": "—",
-                    "detail": "Variable defined in dictionary but not found in CSV",
-                }
-            )
-
+            add(var, "dictionary_only", "—", "Variable defined in dictionary but not found in CSV")
         for row in payload.get("inconsistencies", []):
-            issue_type = "unmappable_type" if row.get("category") is None else "type_mismatch"
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "observed_value": row.get("observed_value"),
-                    "previously_accepted": row.get("previously_accepted"),
-                    "context": payload,
-                    "column": row["column"],
-                    "issue_type": issue_type,
-                    "expected_type": row.get("expected_type", "—"),
-                    "detail": row.get("notes", ""),
-                }
-            )
-
+            issue = "unmappable_type" if row.get("category") is None else "type_mismatch"
+            add(row["column"], issue, row.get("expected_type", "—"), row.get("notes", ""), row)
         for col in payload.get("always_null", []):
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "context": payload,
-                    "column": col,
-                    "issue_type": "always_null",
-                    "expected_type": "—",
-                    "detail": "Column is 100% null in the sampled rows",
-                }
-            )
-
+            add(col, "always_null", "—", "Column is 100% null in the sampled rows")
         for row in payload.get("high_null", []):
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "observed_value": row.get("observed_value"),
-                    "previously_accepted": row.get("previously_accepted"),
-                    "context": payload,
-                    "column": row["column"],
-                    "issue_type": "high_null",
-                    "expected_type": "—",
-                    "detail": f"Column is {row['null_rate']:.1%} null (threshold exceeded)",
-                }
-            )
-
+            add(row["column"], "high_null", "—", f"Column is {row['null_rate']:.1%} null (threshold exceeded)", row)
         for row in payload.get("invalid_entries", []):
-            sample_str = ", ".join(row.get("sample_values", []))
-            detail = (
-                f"{row['description']} — "
-                f"{row['violation_count']:,} violation(s) "
-                f"({row['violation_rate']:.1%} of evaluable rows); "
-                f"examples: {sample_str}"
-            )
-            if row.get("prior_note"):
-                detail += f" [Prior note: {row['prior_note']}]"
-            issue_type = (
-                "placeholder_value" if row["rule_type"] == "placeholder"
-                else "whitespace_anomaly" if row["rule_type"] == "whitespace"
-                else "invalid_entry"
-            )
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "observed_value": row.get("observed_value"),
-                    "previously_accepted": row.get("previously_accepted"),
-                    "context": payload,
-                    "column": row["label"],
-                    "issue_type": issue_type,
-                    "expected_type": row["rule_type"],
-                    "detail": detail,
-                }
-            )
-
+            detail = (f"{row['description']} — {row['violation_count']:,} violation(s) "
+                      f"({row['violation_rate']:.1%} of evaluable rows); "
+                      f"examples: {', '.join(row.get('sample_values', []))}")
+            issue = {"placeholder": "placeholder_value", "whitespace": "whitespace_anomaly"}.get(
+                row["rule_type"], "invalid_entry")
+            add(row["label"], issue, row["rule_type"], _with_prior_note(detail, row), row)
         for row in payload.get("categorical_findings", []):
             parts = []
             if row["has_case_variants"]:
-                n = len(row["case_variant_groups"])
-                parts.append(f"{n} case/whitespace variant group(s)")
+                parts.append(f"{len(row['case_variant_groups'])} case/whitespace variant group(s)")
             if row["has_fuzzy_pairs"]:
-                n = len(row["fuzzy_pairs"])
                 top = row["fuzzy_pairs"][0]
-                parts.append(
-                    f"{n} fuzzy pair(s) (top: '{top['a']}' vs '{top['b']}' "
-                    f"at {top['similarity']:.0%})"
-                )
+                parts.append(f"{len(row['fuzzy_pairs'])} fuzzy pair(s) (top: '{top['a']}' vs "
+                             f"'{top['b']}' at {top['similarity']:.0%})")
             if row["has_low_frequency"]:
-                n = len(row["low_frequency"])
-                parts.append(f"{n} low-frequency value(s)")
+                parts.append(f"{len(row['low_frequency'])} low-frequency value(s)")
             detail = f"{row['distinct_values']} distinct values — " + "; ".join(parts)
-            if row.get("prior_note"):
-                detail += f" [Prior note: {row['prior_note']}]"
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "observed_value": row.get("observed_value"),
-                    "previously_accepted": row.get("previously_accepted"),
-                    "context": payload,
-                    "column": row["column"],
-                    "issue_type": "categorical_cleaning",
-                    "expected_type": "categorical",
-                    "detail": detail,
-                }
-            )
-
+            add(row["column"], "categorical_cleaning", "categorical", _with_prior_note(detail, row), row)
         for row in payload.get("outliers", []):
-            detail = row.get("detail", "")
-            if row.get("prior_note"):
-                detail += f" [Prior note: {row['prior_note']}]"
-            issue_type = (
-                "outlier_temporal" if row["check_type"] == "temporal" else "outlier"
-            )
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "observed_value": row.get("observed_value"),
-                    "previously_accepted": row.get("previously_accepted"),
-                    "context": payload,
-                    "column": row["column"],
-                    "issue_type": issue_type,
-                    "expected_type": row["check_type"],
-                    "detail": detail,
-                }
-            )
-
+            issue = "outlier_temporal" if row["check_type"] == "temporal" else "outlier"
+            add(row["column"], issue, row["check_type"], _with_prior_note(row.get("detail", ""), row), row)
         for row in payload.get("impossible_values", []):
-            sample_str = ", ".join(row.get("sample_values", []))
-            detail = (
-                f"{row['description']} — "
-                f"{row['violation_count']:,} violation(s) "
-                f"({row['violation_rate']:.1%} of evaluable rows); "
-                f"examples: {sample_str}"
-            )
-            if row.get("prior_note"):
-                detail += f" [Prior note: {row['prior_note']}]"
-            queue.append(
-                {
-                    "task_name": task_name,
-                    "observed_value": row.get("observed_value"),
-                    "previously_accepted": row.get("previously_accepted"),
-                    "context": payload,
-                    "column": row["label"],
-                    "issue_type": "impossible_value",
-                    "expected_type": row["rule_type"],
-                    "detail": detail,
-                }
-            )
+            detail = (f"{row['description']} — {row['violation_count']:,} violation(s) "
+                      f"({row['violation_rate']:.1%} of evaluable rows); "
+                      f"examples: {', '.join(row.get('sample_values', []))}")
+            add(row["label"], "impossible_value", row["rule_type"], _with_prior_note(detail, row), row)
+    return queue
 
+
+# ── Running a review ────────────────────────────────────────────────────────
+
+
+def review_items(items: list[ReviewItem], kb: KnowledgeBase, source: ReviewSource) -> int:
+    """Ask `source` about each item and record the decisions. Returns the
+    number of learnings added."""
+    added = 0
+    current_task = ""
+    for i, item in enumerate(items, start=1):
+        if isinstance(source, TerminalReviewSource) and item.task_name != current_task:
+            current_task = item.task_name
+            print(f"\n{'-' * 60}\n  REVIEW TASK: {current_task}\n{'-' * 60}")
+        decision = source.decide(item, kb, i, len(items))
+        if decision is None:
+            print("\n  Review stopped. Progress saved.")
+            break
+        if apply_decision(kb, item, decision, source.name):
+            added += 1
+            if isinstance(source, TerminalReviewSource):
+                print("  Dictionary updated. Learning recorded." if decision.rename
+                      else f"  Saved — {decision.resolution}.")
+    return added
+
+
+def run_review(raw_findings: dict[str, Any], source: ReviewSource | None = None) -> int:
+    """Review all findings from the last run and record the decisions.
+
+    With no `source`, uses the interactive terminal — and skips entirely when
+    stdin is not a terminal (CI, piped input).
+
+    Returns the number of new learnings recorded.
+    """
+    if source is None:
+        if not sys.stdin.isatty():
+            return 0
+        source = TerminalReviewSource()
+
+    payloads = _task_payloads(raw_findings)
+    kb_path = next((p["kb_path"] for _, p in payloads if p.get("kb_path")), None)
+    if not kb_path:
+        print("\nNo knowledge-base path in findings payload; skipping review.")
+        return 0
+    kb = KnowledgeBase.from_config(Path(kb_path), raw_findings.get("config") or {})
+
+    queue = build_review_queue(raw_findings)
     if not queue:
         print("\nNo findings to review.")
         return 0
-
-    before_count = len(kb.all_learnings())
 
     print(f"\n{'=' * 60}")
     print(f"  HUMAN REVIEW — {len(queue)} finding(s) to assess")
     print(f"  Learnings file: {kb_path}")
     print(f"{'=' * 60}")
-
-    current_task = ""
-    for i, item in enumerate(queue, start=1):
-        if item["task_name"] != current_task:
-            current_task = item["task_name"]
-            print(f"\n{'-' * 60}")
-            print(f"  REVIEW TASK: {current_task}")
-            print(f"{'-' * 60}")
-        keep_going = _review_finding(
-            kb=kb,
-            index=i,
-            total=len(queue),
-            task_name=item["task_name"],
-            column=item["column"],
-            issue_type=item["issue_type"],
-            expected_type=item["expected_type"],
-            detail=item["detail"],
-            context=item["context"],
-            observed_value=item.get("observed_value"),
-            previously_accepted=item.get("previously_accepted"),
-        )
-        if not keep_going:
-            print("\n  Review stopped. Progress saved.")
-            break
-
-    after_count = len(kb.all_learnings())
-    new_learnings = after_count - before_count
+    added = review_items(queue, kb, source)
 
     print()
     print(_DIVIDER)
-    summary = kb.summary()
-    print(f"  Session complete — {new_learnings} new learning(s) recorded.")
-    print(f"  Knowledge base totals: {summary}")
+    print(f"  Session complete — {added} new learning(s) recorded.")
+    print(f"  Knowledge base totals: {kb.summary()}")
     print(_DIVIDER)
     print()
-
-    return new_learnings
+    return added
