@@ -15,7 +15,8 @@ from agent.tasks.impossible_values import ImpossibleValuesTask
 from agent.tasks.invalid_entries import InvalidEntriesTask
 from agent.tasks.missing_values import MissingValuesTask
 from agent.tasks.outliers import OutliersTask
-from tests.test_suppression_end_to_end import accept, amounts, env, run, with_nulls  # noqa: F401
+from tests.helpers import accept, run
+from tests.test_suppression_end_to_end import amounts, with_nulls
 
 
 def test_missing_values_card_counts_real_findings(env):

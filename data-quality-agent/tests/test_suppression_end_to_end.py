@@ -25,72 +25,7 @@ from agent.tasks.data_dictionary import DataDictionaryTask
 from agent.tasks.impossible_values import ImpossibleValuesTask
 from agent.tasks.missing_values import MissingValuesTask
 from knowledge.knowledge_base import RESURFACED_LABEL, KnowledgeBase
-
-
-# ── Helpers ─────────────────────────────────────────────────────────────────
-
-
-@pytest.fixture
-def env(tmp_path: Path) -> dict[str, Any]:
-    kb_path = tmp_path / "learnings.json"
-    reports = tmp_path / "reports"
-    common = {"reports_dir": str(reports), "knowledge_base_path": str(kb_path)}
-    csv_path = tmp_path / "data.csv"
-    dict_path = tmp_path / "dictionary.md"
-    dict_path.write_text(
-        "| Variable | Definition | Data Type |\n"
-        "| --- | --- | --- |\n"
-        "| amount | Order amount | Integer/Number |\n",
-        encoding="utf-8",
-    )
-    config = {
-        "data_dictionary": {
-            **common,
-            "csv_path": str(csv_path),
-            "dictionary_path": str(dict_path),
-            "sample_rows": 1000,
-            "inconsistency_threshold": 0.05,
-            "case_insensitive_column_match": True,
-        },
-        "missing_values": {**common, "high_null_threshold": 0.50},
-        "impossible_values": {
-            **common,
-            "min_violation_rate": 0.0,
-            "rules": [{"label": "score_range", "column": "score", "min": 0, "max": 10}],
-        },
-        "categorical_cleaning": {
-            **common,
-            "max_cardinality": 50,
-            "similarity_threshold": 0.85,
-            "low_frequency_threshold": 0.0,
-            "columns_include": [],
-            "columns_exclude": [],
-        },
-        "llm_dedup": {"enabled": False},
-        "knowledge_base": {"tolerance": {"high_null": 0.10, "impossible_value": 0.05,
-                                         "type_mismatch": 0.05, "categorical_cleaning": 2}},
-    }
-    return {"tmp": tmp_path, "config": config, "kb_path": kb_path, "csv_path": csv_path}
-
-
-def run(task, env: dict[str, Any], df: pd.DataFrame) -> TaskResult:
-    df.to_csv(env["csv_path"], index=False)  # data_dictionary reads the CSV itself
-    ctx = RunContext(base_dir=env["tmp"], config=env["config"], sample_df=df)
-    with contextlib.redirect_stdout(io.StringIO()):
-        result = task.run(ctx)
-    assert result.ok, result.message
-    return result
-
-
-def accept(env: dict[str, Any], column: str, issue_type: str, observed: float) -> None:
-    KnowledgeBase.from_config(env["kb_path"], env["config"]).add_learning(
-        column_name=column, issue_type=issue_type, expected_type="—",
-        detail="accepted in test", resolution="false_positive", observed_value=observed,
-    )
-
-
-def report_text(result: TaskResult) -> str:
-    return Path(result.report_path).read_text(encoding="utf-8")
+from tests.helpers import accept, report_text, run
 
 
 def with_nulls(n_null: int, total: int = 20) -> pd.DataFrame:
