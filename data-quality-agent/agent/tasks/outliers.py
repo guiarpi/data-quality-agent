@@ -10,7 +10,7 @@ import pandas as pd
 
 from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
-from agent.tasks.dtypes import is_text_dtype
+from agent.tasks.dtypes import format_number, is_text_dtype
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
     KnowledgeBase,
@@ -68,8 +68,11 @@ def _zscore_outliers(
 ) -> dict[str, Any]:
     """Return Z-score outlier stats for a numeric series (non-null values only)."""
     s = pd.to_numeric(series, errors="coerce").dropna()
-    mean = float(s.mean())
-    std = float(s.std())
+    # inf and -inf make the mean NaN and numpy warns; the guard below handles
+    # the result, so the warning is noise.
+    with np.errstate(invalid="ignore", over="ignore"):
+        mean = float(s.mean())
+        std = float(s.std())
 
     # A zero, NaN or infinite std makes Z-scores meaningless (constant column,
     # a single non-null value, or overflow from extreme magnitudes).
@@ -149,22 +152,8 @@ def _temporal_outliers(
 # ---------------------------------------------------------------------------
 
 def _fmt(v: Any) -> str:
-    """Format a value for display.
-
-    Guards against non-finite floats: int(inf) raises OverflowError and
-    int(nan) raises ValueError, so both are short-circuited before any
-    integer conversion is attempted. Extreme magnitudes (e.g. 1e308) can
-    overflow to inf during mean/std aggregation on real-world data.
-    """
-    if isinstance(v, float):
-        if math.isnan(v):
-            return "NaN"
-        if math.isinf(v):
-            return "Infinity" if v > 0 else "-Infinity"
-        if v == int(v):
-            return str(int(v))
-        return str(round(v, 4))
-    return str(v)
+    """Format a value for display (see agent.tasks.dtypes.format_number)."""
+    return format_number(v)
 
 
 def _col_casefold(df: pd.DataFrame) -> dict[str, str]:
