@@ -252,3 +252,20 @@ knowledge_base:
   # Optional: show accepted findings again for re-review after this many days.
   # null = never expire.
   review_after_days: null
+
+# Sampling — which rows the tasks analyse (data_dictionary.sample_rows sets how many).
+#   random      (default) uniform random sample; reproducible with `seed`; read in
+#               chunks so large files never load in full
+#   stratified  equal share from each stratum of `stratify_by` — a column, grouped
+#               by `stratify_unit` (year | month | day for dates, or value)
+#   head        the first sample_rows rows — fast, but skewed for any sorted file
+# Every report header records the method, seed and rows used.
+sampling:
+  method: random
+  seed: 42
+  stratify_by: null
+  stratify_unit: month
+  chunk_size: 100000
+  # Only empty cells are null by default, so strings like "N/A" or "NULL" reach
+  # the placeholder check. List strings here to treat them as null instead.
+  na_values: []

@@ -9,6 +9,7 @@ from typing import Any
 
 import pandas as pd
 
+from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 from agent.tasks.dtypes import is_text_dtype
 from agent.tasks.llm_dedup import assess_pairs as _llm_assess_pairs
@@ -142,7 +143,6 @@ class CategoricalCleaningTask(BaseTask):
         llm_cfg = ctx.config.get("llm_dedup", {})
 
         csv_path = (ctx.base_dir / dd_cfg["csv_path"]).resolve()
-        sample_rows = int(dd_cfg.get("sample_rows", 50_000))
         max_cardinality = int(cfg.get("max_cardinality", 50))
         similarity_threshold = float(cfg.get("similarity_threshold", 0.85))
         low_freq_threshold = float(cfg.get("low_frequency_threshold", 0.01))
@@ -164,11 +164,12 @@ class CategoricalCleaningTask(BaseTask):
                 dict_definitions = _parse_dict_definitions(dict_file.read_text(encoding="utf-8"))
 
         if ctx.sample_df is not None:
-            df = ctx.sample_df
+            df, sample_info = ctx.sample_df, ctx.sampling
         else:
             if not csv_path.is_file():
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
-            df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
+            df, sample_info = load_sample(csv_path, ctx.config)
+        sample_desc = describe_sample(sample_info, df)
 
         kb = KnowledgeBase.from_config(kb_path, ctx.config)
         total_rows = len(df)
@@ -265,7 +266,7 @@ class CategoricalCleaningTask(BaseTask):
         report_path.write_text(
             _render_report(
                 csv_path=csv_path,
-                sample_rows=sample_rows,
+                sample_desc=sample_desc,
                 max_cardinality=max_cardinality,
                 similarity_threshold=similarity_threshold,
                 low_freq_threshold=low_freq_threshold,
@@ -346,7 +347,7 @@ def _parse_dict_definitions(md_text: str) -> dict[str, str]:
 def _render_report(
     *,
     csv_path: Path,
-    sample_rows: int,
+    sample_desc: str,
     max_cardinality: int,
     similarity_threshold: float,
     low_freq_threshold: float,
@@ -358,7 +359,7 @@ def _render_report(
         "# Categorical cleaning quality report",
         "",
         f"- **CSV:** `{csv_path}`",
-        f"- **Sample rows:** {sample_rows:,}",
+        f"- **Sample:** {sample_desc}",
         f"- **Max cardinality analysed:** {max_cardinality}",
         f"- **Fuzzy similarity threshold:** {similarity_threshold}",
         f"- **Low-frequency threshold:** {low_freq_threshold:.1%}",

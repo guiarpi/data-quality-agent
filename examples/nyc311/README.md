@@ -10,20 +10,35 @@ inconsistencies in complaint types, and columns that are almost entirely empty.
 
 ## 1. Download a sample
 
-Pull 50,000 rows via the Socrata API. This returns snake_case headers that match
-the bundled data dictionary exactly:
+Use the bundled script. It picks random 30-minute windows spread over the last
+12 complete months and downloads every request created in each, stopping at
+about 50,000 rows:
 
 ```bash
 cd examples/nyc311
-
-curl -o nyc311.csv \
-  "https://data.cityofnewyork.us/resource/erm2-nwe9.csv?\$limit=50000"
+python download_sample.py
+# or pin the period for a reproducible window choice:
+python download_sample.py --start 2025-12-01 --end 2026-12-01 --seed 42
 ```
 
-Want a specific slice instead? SoQL supports filtering:
+It writes `nyc311.csv` (about 41 MB) and `nyc311_sample.json`, which records
+the period, seed and every window used. Requests run one at a time; the run
+behind the case study made 224 requests and took 23 minutes.
+
+**Why not a single `curl ...?$limit=50000`?** The API returns the newest
+records first, even inside a date filter, so a limited download covers only the
+last few days before it was run. An earlier version of this guide did that; the
+resulting sample spanned 14–19 August 2026, and its findings described those
+days rather than the dataset.
+
+If the script reports a certificate error, `pip install certifi` (or, with
+python.org Python on macOS, run *Install Certificates.command*).
+
+Want a specific slice instead? Pass `--start`/`--end`, or query SoQL directly —
+bearing in mind the newest-first ordering:
 
 ```bash
-# Only 2024 Brooklyn requests
+# Brooklyn requests, newest first
 curl -o nyc311.csv \
   "https://data.cityofnewyork.us/resource/erm2-nwe9.csv?\$limit=50000&\$where=created_date%20between%20'2024-01-01'%20and%20'2024-12-31'&borough=BROOKLYN"
 ```
@@ -46,20 +61,22 @@ Reports land in `examples/nyc311/reports/`, including the combined
 
 ## 3. What you should expect to see
 
-Running against a real 50k sample typically surfaces:
+The run behind [CASE_STUDY.md](../../CASE_STUDY.md) (50,000 rows sampled from a
+year-wide download) found:
 
-| Task | Representative findings |
+| Task | Findings |
 |---|---|
-| `data_dictionary` | Full column coverage; a few type mismatches where numeric-looking IDs are stored as text |
-| `missing_values` | Many always-null columns — the taxi, bridge/highway and park fields only apply to specific complaint types |
-| `data_types` | `unique_key` detected as an identifier; `latitude`/`longitude` as decimals; timestamps parsed correctly |
-| `impossible_values` | `0.0` latitude/longitude from failed geocoding; requests closed before they were created |
-| `invalid_entries` | `Unspecified` in `borough`/`city`, `N/A` in `facility_type`, malformed `incident_zip` values |
-| `outliers` | Coordinate outliers from bad geocodes |
-| `categorical_cleaning` | Casing variants in `complaint_type` (e.g. `Illegal Parking` vs `Illegal parking`) and `open_data_channel_type` |
+| `data_dictionary` | All 44 columns matched; 2 type mismatches (`latitude`/`longitude` declared `Number`, holding decimals) |
+| `missing_values` | 10 high-null columns — the taxi, bridge/highway and similar fields only apply to specific complaint types; no always-null columns |
+| `data_types` | 44 columns profiled; `unique_key` detected as an identifier, `latitude`/`longitude` as decimals |
+| `impossible_values` | 2 of 5 rules violated: resolution updated before creation (2.5%, midnight-truncated timestamps) and closed before created (21 rows) |
+| `invalid_entries` | Placeholders in 11 columns (`Unspecified`, `N/A`, `UNKNOWN`, `Missing`); double spaces in 10 address-like columns |
+| `outliers` | `longitude`: 1,833 by IQR, 686 by Z-score |
+| `categorical_cleaning` | `city` has `BROOKLYN` and `Brooklyn`; 14 columns with low-frequency categories |
 
-Many of these are *expected* rather than wrong — the conditional columns really
-are null for most rows. That is exactly what the review loop is for: mark them
+Exact figures change with each download, because 311 is updated daily. Many
+findings are *expected* rather than wrong — the conditional columns really are
+null for most rows. That is exactly what the review loop is for: mark them
 as false positives once, and they stay suppressed in
 `examples/nyc311/learnings.json` on every later run.
 
@@ -70,6 +87,8 @@ as false positives once, and they stay suppressed in
 | `NYC_311_Data_Dictionary.md` | 44 variables with official definitions and types, transcribed from the dataset's published column metadata |
 | `agent_config.yaml` | Paths, plus 5 domain rules and 3 validation rules tuned to this schema |
 | `nyc311.csv` | Your downloaded sample (gitignored — not committed) |
+| `download_sample.py` | Downloads a time-spread random sample (see step 1) |
+| `nyc311_sample.json` | Parameters and windows of your download (gitignored) |
 | `reports/` | Generated Markdown + HTML output |
 
 ## Other datasets worth trying

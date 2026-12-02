@@ -11,6 +11,7 @@ import yaml
 
 from agent.report.html_report import render_html_report
 from agent.review.reviewer import run_review
+from agent.sampling import SamplingError, load_sample
 from agent.tasks.base_task import RunContext, TaskResult
 from agent.tasks.data_dictionary import DataDictionaryTask
 from agent.tasks.data_types import DataTypesTask
@@ -159,9 +160,11 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
 
-    sample_rows = int(dd_cfg.get("sample_rows", 50_000))
     try:
-        sample_df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
+        sample_df, sample_info = load_sample(csv_path, config)
+    except SamplingError as exc:
+        print(f"Config error: {exc}", file=sys.stderr)
+        return 1
     except Exception as exc:
         print(
             f"Failed to read CSV: {csv_path}\n  {type(exc).__name__}: {exc}",
@@ -173,7 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"CSV contains no data rows: {csv_path}", file=sys.stderr)
         return 1
 
-    ctx = RunContext(base_dir=base_dir, config=config, sample_df=sample_df)
+    print(f"Sample: {sample_info.describe()}")
+    ctx = RunContext(base_dir=base_dir, config=config, sample_df=sample_df, sampling=sample_info)
 
     task_raw_findings: dict[str, dict] = {}
     task_results_ordered: list[tuple[str, TaskResult]] = []
@@ -224,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
                 config=config,
                 base_dir=base_dir,
                 timestamp=timestamp_label,
+                sample_description=sample_info.describe(),
             ),
             encoding="utf-8",
         )

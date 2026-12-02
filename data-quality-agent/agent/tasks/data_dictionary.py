@@ -7,6 +7,7 @@ from typing import Any
 
 import pandas as pd
 
+from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
@@ -140,7 +141,6 @@ class DataDictionaryTask(BaseTask):
         cfg = ctx.config.get("data_dictionary", {})
         csv_path = (ctx.base_dir / cfg["csv_path"]).resolve()
         dict_path = (ctx.base_dir / cfg["dictionary_path"]).resolve()
-        sample_rows = int(cfg.get("sample_rows", 50_000))
         case_insensitive = bool(cfg.get("case_insensitive_column_match", True))
         inconsistency_threshold = float(cfg.get("inconsistency_threshold", 0.05))
         reports_dir = (ctx.base_dir / cfg.get("reports_dir", "outputs/reports")).resolve()
@@ -158,7 +158,11 @@ class DataDictionaryTask(BaseTask):
             _normalize_for_match(k, case_insensitive): (k, v) for k, v in dict_entries.items()
         }
 
-        df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
+        if ctx.sample_df is not None:
+            df, sample_info = ctx.sample_df, ctx.sampling
+        else:
+            df, sample_info = load_sample(csv_path, ctx.config)
+        sample_desc = describe_sample(sample_info, df)
         csv_columns = list(df.columns)
 
         suppressed: list[dict[str, str]] = []
@@ -247,7 +251,7 @@ class DataDictionaryTask(BaseTask):
             _render_report(
                 csv_path=csv_path,
                 dict_path=dict_path,
-                sample_rows=sample_rows,
+                sample_desc=sample_desc,
                 missing_defs=sorted(missing_defs),
                 extra_dict_vars=sorted(extra_dict_vars),
                 inconsistencies=inconsistencies,
@@ -283,7 +287,7 @@ def _render_report(
     *,
     csv_path: Path,
     dict_path: Path,
-    sample_rows: int,
+    sample_desc: str,
     missing_defs: list[str],
     extra_dict_vars: list[str],
     inconsistencies: list[dict[str, Any]],
@@ -294,7 +298,7 @@ def _render_report(
         "",
         f"- **CSV:** `{csv_path}`",
         f"- **Dictionary:** `{dict_path}`",
-        f"- **Sample rows:** {sample_rows}",
+        f"- **Sample:** {sample_desc}",
         "",
         "## Summary",
         "",

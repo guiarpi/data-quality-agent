@@ -162,21 +162,23 @@ Now point the agent at a genuinely messy real-world dataset: [NYC 311 Service
 Requests][nyc311], roughly 24 million rows, updated daily. A ready-made data
 dictionary and config are bundled in `examples/nyc311/`.
 
-**Download a 50,000-row sample.** Note the `cd` moves you to the example folder
-and back — run this as one block:
+**Download a representative sample.** The bundled script picks random
+30-minute windows across the last 12 complete months and downloads every
+request in each, stopping at about 50,000 rows. Note the `cd` moves you to the
+example folder and back — run this as one block:
 
 ```bash
-cd ../examples/nyc311
-curl -o nyc311.csv "https://data.cityofnewyork.us/resource/erm2-nwe9.csv?\$limit=50000"
-cd ../../data-quality-agent
+cd ../examples/nyc311 && python3 download_sample.py && cd ../../data-quality-agent
 ```
 
-The download is roughly 40 MB and takes one to three minutes.
+The file is about 41 MB. Requests run one at a time; the run behind the case
+study took 23 minutes.
 
-> Use the `curl` command above rather than the portal's Export button. The API
-> returns snake_case headers (`unique_key`, `created_date`) that match the
-> bundled dictionary. The Export button returns Title Case headers
-> (`Unique Key`, `Created Date`), which will not match.
+> Why not a single `curl ...?$limit=50000`? The API returns the newest records
+> first, so that file covers only the last few days. The script also uses the
+> API's snake_case headers (`unique_key`, `created_date`), which match the
+> bundled dictionary; the portal's Export button returns Title Case headers,
+> which will not.
 
 **Run the agent:**
 
@@ -188,15 +190,16 @@ Reports are written to `examples/nyc311/reports/`.
 
 ### What to look for
 
-Against real 311 data the agent typically surfaces:
+On the year-wide sample behind [CASE_STUDY.md](CASE_STUDY.md) the agent found:
 
-- **Bad geocodes** — `latitude`/`longitude` of exactly `0.0`, caught by the
-  configured NYC bounding-box rules
-- **Placeholder values** — `Unspecified` in `borough` and `city`, `N/A` in
-  `facility_type`; non-null strings that are functionally missing
-- **Casing inconsistencies** — variants of the same `complaint_type`
-- **Always-null columns** — the taxi, bridge/highway and park fields only apply
-  to specific complaint types, so they are empty for most rows
+- **Midnight-truncated timestamps** — `resolution_action_updated_date` earlier
+  than `created_date` in 2.5% of rows, mostly HPD and recent requests
+- **Placeholder values** — `Unspecified`, `N/A` and `UNKNOWN` in 11 columns;
+  non-null strings that are functionally missing
+- **Padded addresses** — double spaces such as `EAST   94 STREET` in 9.2% of
+  street names
+- **High-null columns** — the taxi and bridge/highway fields only apply to
+  specific complaint types, so they are empty for most rows
 
 That last category is a good illustration of why the review loop exists: those
 columns are not *wrong*, they are conditional. Mark them as false positives once
@@ -281,7 +284,7 @@ already in. This can drop downloads and copies in unexpected places. Chain
 commands with `&&` so a failed `cd` stops the rest:
 
 ```bash
-cd ../examples/nyc311 && curl -o nyc311.csv "..."
+cd ../examples/nyc311 && python3 download_sample.py
 ```
 
 **`ModuleNotFoundError: No module named 'pandas'` (or `yaml`, or `markdown`)**

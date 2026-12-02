@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import pandas as pd
 
+    from agent.sampling import SampleInfo
+
 
 @dataclass
 class RunContext:
@@ -16,6 +18,8 @@ class RunContext:
     base_dir: Path
     config: dict[str, Any]
     sample_df: "pd.DataFrame | None" = None
+    # How sample_df was drawn (method, seed, rows); shown in every report header.
+    sampling: "SampleInfo | None" = None
 
 
 @dataclass

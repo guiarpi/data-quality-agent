@@ -36,6 +36,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from agent.runner import TASK_FACTORIES  # noqa: E402
+from agent.sampling import load_sample  # noqa: E402
 from agent.tasks.base_task import RunContext  # noqa: E402
 
 
@@ -202,7 +203,7 @@ def _redirect_reports(config: dict[str, Any], reports_dir: Path) -> dict[str, An
 
 
 def _run_tasks(
-    task_names: list[str], config: dict[str, Any], sample_df: pd.DataFrame
+    task_names: list[str], config: dict[str, Any], sample_df: pd.DataFrame, sample_info: Any
 ) -> dict[str, dict[str, Any]]:
     raw: dict[str, dict[str, Any]] = {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -210,6 +211,7 @@ def _run_tasks(
             base_dir=BASE_DIR,
             config=_redirect_reports(config, Path(tmp)),
             sample_df=sample_df,
+            sampling=sample_info,
         )
         for name in task_names:
             log = io.StringIO()
@@ -254,8 +256,7 @@ def main(argv: list[str] | None = None) -> int:
         config = yaml.safe_load(f) or {}
     dd_cfg = config.get("data_dictionary", {})
     csv_path = (BASE_DIR / dd_cfg["csv_path"]).resolve()
-    sample_rows = int(dd_cfg.get("sample_rows", 50_000))
-    sample_df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
+    sample_df, sample_info = load_sample(csv_path, config)
 
     # A manifest from a different generator run would make every result meaningless.
     if len(sample_df) != manifest.get("rows"):
@@ -268,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
 
     task_names = [t for t in TASK_FACTORIES if any(d["task"] == t for d in defects)]
     try:
-        raw = _run_tasks(task_names, config, sample_df)
+        raw = _run_tasks(task_names, config, sample_df, sample_info)
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

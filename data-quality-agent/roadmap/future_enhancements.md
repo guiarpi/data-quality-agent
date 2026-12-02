@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0.1 and P0.2 done. The rest is backlog.
+**Status:** P0 tier done (P0.1–P0.3). The rest is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -33,7 +33,7 @@ Estimates are in focused working hours, assuming familiarity with the
 |---|---|---|---|---|---|
 | ~~**P0.1**~~ | ✅ **Done** (`0b19adb`) — Ground-truth manifest and two-sided quality gate | 3–4 h | **Critical** | Low | — |
 | ~~**P0.2**~~ | ✅ **Done** (`98995e7`) — Make suppression react when a problem gets worse | 3–4 h | **Critical** | Medium | — |
-| **P0.3** | Representative sampling | 3–4 h | High | Low | — |
+| ~~**P0.3**~~ | ✅ **Done** (`e0751c2`) — Representative sampling | 3–4 h | High | Low | — |
 | **P1.1** | Core test suite: unit, clean-data precision, property-based | 6–8 h | High | Low | P0.1 |
 | **P1.2** | Learning-loop tests and file-based review | 4–6 h | High | Medium | — |
 | **P1.3** | Mutation testing in CI | 2–3 h | Medium | Low | P0.1, P1.1 |
@@ -214,6 +214,8 @@ risk. The migration subtask keeps existing learnings readable.
 
 ## P0.3 — Representative sampling
 
+**Status:** ✅ Done — commits `e8fff3f`–`e0751c2` on `feature/p0-3-representative-sampling`.
+
 **Effort:** 3–4 h · **Impact:** High · **Risk:** Low · **Prerequisite:** none
 
 ### Goal
@@ -251,6 +253,31 @@ than using the frame the runner already loaded.
 
 Findings describe the dataset, not its first page. Every report states how it
 was sampled, so figures can be reproduced and their limits are visible.
+
+### Result
+
+- `agent/sampling.py` (`load_sample`) is the only place CSVs are read: `random`
+  (default; seeded, one chunked pass, independent of chunk size), `stratified`
+  (equal share per stratum, shortfall redistributed) or `head`. Runner, all
+  seven tasks and `check_recall.py` use it; `data_dictionary` uses the runner's
+  frame. Report headers and the dashboard state method, seed and row counts.
+- **The evidence was half right.** The agent's head-sampling was real, but it
+  did not cause the case-study skew: that CSV was exactly 50,000 rows, so the
+  agent read all of it. The API returns newest records first, even within a date
+  filter, so the download itself covered 14–19 August 2026. Added
+  `examples/nyc311/download_sample.py` (random 30-minute windows across a year).
+- **Case study re-run:** the headline fell from 20.4% to 2.5%. The
+  midnight-truncation mechanism holds, but it is concentrated in HPD and recent
+  records (12.3% in the final week), which the old sample consisted of.
+- **Null handling:** only empty cells are null by default (`sampling.na_values`
+  opts strings back in). pandas' default had hidden 9,749 `N/A`-style cells on
+  the NYC sample.
+- **Found along the way:** enum and pattern rules compared float-parsed codes
+  as `"11236.0"`, flagging 100% of valid ZIPs. Fixed in `4495a54`.
+- Tests: 58 in total; breaking each of 11 sampling behaviours fails the suite.
+  CI findings are unchanged (the CI file has exactly `sample_rows` rows).
+- Still open: a float-parsed code column loses leading zeros (`07001` →
+  `7001`), which no rule can recover; a per-column text override would fix it.
 
 ---
 

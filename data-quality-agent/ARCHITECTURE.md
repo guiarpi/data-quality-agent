@@ -11,7 +11,7 @@ flowchart TD
 
     subgraph ANALYSIS ["  DataDictionaryTask  "]
         PARSE["Parse dictionary\nread markdown pipe table"]
-        SAMPLE["Sample CSV\n50 000 rows"]
+        SAMPLE["Sample CSV\nrandom · stratified · head\nsample_rows, seeded"]
         GAPS["Gap analysis\n① Missing definitions\n   CSV cols with no dict entry\n② Dictionary-only vars\n   dict entries absent from CSV\n③ Type inconsistencies\n   boolean / integer / timestamp / string"]
         FILTER["Filter via Knowledge Base\nsuppress false positives within\ntolerance of the accepted level\nre-raise those now worse\nannotate with prior human notes"]
     end
@@ -82,6 +82,7 @@ flowchart TD
 | Knowledge Base | `knowledge/knowledge_base.py` | Load / save / query learnings.json; `check()` suppresses a false positive only within tolerance of its accepted magnitude |
 | HTML Reporter | `agent/report/html_report.py` | Single self-contained HTML dashboard combining all task reports with KPI cards |
 | LLM Dedup | `agent/tasks/llm_dedup.py` | Optional claude-haiku-4-5 semantic assessment of fuzzy label pairs |
+| Sampling | `agent/sampling.py` | `load_sample()` — the only place CSVs are read; random / stratified / head, seeded, chunked; only empty cells are null |
 | CI Data Generator | `ci/generate_ci_data.py` | Synthetic 2,000-row CSV for GitHub Actions runs, plus `planted.json` listing every planted defect |
 | CI Config | `ci/ci_agent_config.yaml` | Agent config used in CI (points at synthetic CSV) |
 | Recall Check | `ci/check_recall.py` | Runs the tasks and exits non-zero if any defect in `planted.json` was not detected |

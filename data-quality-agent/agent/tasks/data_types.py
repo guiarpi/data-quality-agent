@@ -6,6 +6,7 @@ from typing import Any
 
 import pandas as pd
 
+from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult
 
 # Thresholds used in semantic type inference
@@ -194,7 +195,6 @@ class DataTypesTask(BaseTask):
         dd_cfg = ctx.config.get("data_dictionary", {})
 
         csv_path = (ctx.base_dir / dd_cfg["csv_path"]).resolve()
-        sample_rows = int(dd_cfg.get("sample_rows", 50_000))
         categorical_max = int(cfg.get("categorical_cardinality_max", _DEFAULT_CATEGORICAL_MAX))
         id_threshold = float(cfg.get("uniqueness_id_threshold", _DEFAULT_UNIQUENESS_ID))
         sample_count = int(cfg.get("sample_values_count", _DEFAULT_SAMPLE_COUNT))
@@ -203,11 +203,12 @@ class DataTypesTask(BaseTask):
         ).resolve()
 
         if ctx.sample_df is not None:
-            df = ctx.sample_df
+            df, sample_info = ctx.sample_df, ctx.sampling
         else:
             if not csv_path.is_file():
                 return TaskResult(ok=False, message=f"CSV not found: {csv_path}")
-            df = pd.read_csv(csv_path, nrows=sample_rows, low_memory=False)
+            df, sample_info = load_sample(csv_path, ctx.config)
+        sample_desc = describe_sample(sample_info, df)
 
         total_rows = len(df)
         profiles: list[dict[str, Any]] = []
@@ -235,7 +236,7 @@ class DataTypesTask(BaseTask):
         report_path.write_text(
             _render_report(
                 csv_path=csv_path,
-                sample_rows=sample_rows,
+                sample_desc=sample_desc,
                 categorical_max=categorical_max,
                 id_threshold=id_threshold,
                 total_rows=total_rows,
@@ -290,7 +291,7 @@ _SEMANTIC_NOTE: dict[str, str] = {
 def _render_report(
     *,
     csv_path: Path,
-    sample_rows: int,
+    sample_desc: str,
     categorical_max: int,
     id_threshold: float,
     total_rows: int,
@@ -301,7 +302,7 @@ def _render_report(
         "# Data types quality report",
         "",
         f"- **CSV:** `{csv_path}`",
-        f"- **Sample rows:** {total_rows:,} (limit: {sample_rows:,})",
+        f"- **Sample:** {sample_desc}",
         f"- **Categorical cardinality max:** {categorical_max}",
         f"- **Identifier uniqueness threshold:** {id_threshold:.0%}",
         "",
