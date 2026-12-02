@@ -25,6 +25,7 @@ from agent.tasks.missing_values import MissingValuesTask
 from agent.tasks.outliers import OutliersTask
 from agent.tasks.categorical_cleaning import CategoricalCleaningTask
 from agent.tasks.duplicate_rows import DuplicateRowsTask
+from agent.tasks.referential_integrity import ReferentialIntegrityTask
 
 TaskFactory = Callable[[], object]
 
@@ -37,6 +38,7 @@ TASK_FACTORIES: dict[str, TaskFactory] = {
     "outliers": OutliersTask,
     "categorical_cleaning": CategoricalCleaningTask,
     "duplicate_rows": DuplicateRowsTask,
+    "referential_integrity": ReferentialIntegrityTask,
 }
 
 
@@ -197,6 +199,25 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Sample: {sample_info.describe()}")
 
+    # ── Other datasets (referential integrity, backlog P2.4) ─────────────────
+    frames: dict[str, pd.DataFrame] = {}
+    for name, entry in (config.get("datasets") or {}).items():
+        if name == "primary" or not isinstance(entry, dict) or not entry.get("csv_path"):
+            print(f"Config error: datasets.{name} needs a csv_path ('primary' is reserved "
+                  "for data_dictionary.csv_path)", file=sys.stderr)
+            return 1
+        path = (base_dir / entry["csv_path"]).resolve()
+        if not path.is_file():
+            print(f"CSV not found for datasets.{name}: {path}", file=sys.stderr)
+            return 1
+        try:
+            frames[name], info = load_sample(path, config)
+        except Exception as exc:
+            print(f"Failed to read datasets.{name}: {path}\n  {type(exc).__name__}: {exc}",
+                  file=sys.stderr)
+            return 1
+        print(f"Dataset {name}: {info.describe()}")
+
     # ── Review mode ─────────────────────────────────────────────────────────
     review_cfg = config.get("review") or {}
     review_mode = review_cfg.get("mode", "terminal")
@@ -213,7 +234,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{applied.remaining} still pending")
         for problem in applied.invalid:
             print(f"[review] Not applied — {problem}", file=sys.stderr)
-    ctx = RunContext(base_dir=base_dir, config=config, sample_df=sample_df, sampling=sample_info)
+    ctx = RunContext(base_dir=base_dir, config=config, sample_df=sample_df, sampling=sample_info,
+                     frames=frames)
 
     task_raw_findings: dict[str, dict] = {}
     task_results_ordered: list[tuple[str, TaskResult]] = []

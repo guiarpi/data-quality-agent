@@ -266,7 +266,7 @@ self-test: if a reader's output differs, something is genuinely wrong.
 
 ## Design conclusions
 
-**The review loop is the product.** Eight checks that produce findings are
+**The review loop is the product.** Nine checks that produce findings are
 straightforward to build. The hard part is ensuring the findings stay worth
 reading by run five. Recording human review decisions and suppressing
 confirmed false positives — while they stay at the level that was accepted — is

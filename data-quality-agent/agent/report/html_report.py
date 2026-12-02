@@ -102,6 +102,7 @@ _TASK_LABELS: dict[str, str] = {
     "outliers": "Outliers",
     "categorical_cleaning": "Categorical Cleaning",
     "duplicate_rows": "Duplicate Rows",
+    "referential_integrity": "Referential Integrity",
 }
 
 _TASK_ICONS: dict[str, str] = {
@@ -113,6 +114,7 @@ _TASK_ICONS: dict[str, str] = {
     "outliers": "📊",
     "categorical_cleaning": "🏷",
     "duplicate_rows": "👯",
+    "referential_integrity": "🔗",
 }
 
 
@@ -233,6 +235,16 @@ def _card_metrics(
             ("near dup rows", near),
             ("key rules", keys),
         ], _warn_if(exact + near + keys))
+
+    if task_name == "referential_integrity":
+        orphans = f.get("relationships_with_orphans", 0)
+        nulls = f.get("relationships_with_null_keys", 0)
+        cardinality = f.get("relationships_with_cardinality_issues", 0)
+        return _with_resurfaced([
+            ("relationships", f.get("relationships_checked", 0)),
+            ("with orphans", orphans),
+            ("cardinality", cardinality),
+        ] + ([("null keys", nulls)] if nulls else []), _warn_if(orphans + nulls + cardinality))
 
     # Generic fallback
     items = [(k.replace("_", " "), v) for k, v in f.items() if isinstance(v, int)][:3]

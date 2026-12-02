@@ -20,6 +20,10 @@ class RunContext:
     sample_df: "pd.DataFrame | None" = None
     # How sample_df was drawn (method, seed, rows); shown in every report header.
     sampling: "SampleInfo | None" = None
+    # Samples of the other datasets declared under `datasets:` (backlog P2.4),
+    # by name. sample_df stays the primary CSV, so single-file tasks are
+    # unchanged.
+    frames: "dict[str, pd.DataFrame]" = field(default_factory=dict)
 
 
 @dataclass

@@ -81,13 +81,14 @@ Expected output:
 
 ```
 Generated 2,000 rows → ci/outputs/contacts_ci.csv
-Wrote 47 planted defects → ci/outputs/planted.json
+Generated 49 agents → ci/outputs/agents_ci.csv
+Wrote 50 planted defects → ci/outputs/planted.json
 ```
 
 `planted.json` is the answer key: every defect the data is known to contain,
 with the task that should find it.
 
-**Run all eight checks:**
+**Run all nine checks:**
 
 ```bash
 python3 -m agent.runner --config ci/ci_agent_config.yaml
@@ -96,7 +97,7 @@ python3 -m agent.runner --config ci/ci_agent_config.yaml
 When run in an interactive terminal, you will first be asked which tasks to run.
 **Press Enter** to run all of them.
 
-You should then see eight blocks scroll past, one per task, ending with a line
+You should then see nine blocks scroll past, one per task, ending with a line
 pointing at the HTML dashboard.
 
 **Open the dashboard:**
@@ -107,7 +108,7 @@ open ci/outputs/reports/data_quality_dashboard_*.html      # macOS
 ```
 
 You now have a single self-contained HTML page with KPI cards, a sidebar, and
-every finding from all eight tasks.
+every finding from all nine tasks.
 
 ### What the agent should find
 
@@ -124,6 +125,7 @@ task, so you can confirm the agent is working correctly:
 | `outliers` | 1 numeric column with outliers (`WAIT_TIME_SEC` = 99999); 1 timestamp column with a 1999 date |
 | `categorical_cleaning` | 3 columns with case variants, 4 with fuzzy near-duplicates, 3 with low-frequency categories |
 | `duplicate_rows` | 3 exact duplicate rows; 1 near duplicate (`CHANNEL` `email` / `EMAIL`); 4 rows reusing a `CONTACT_ID` |
+| `referential_integrity` | Contacts checked against `agents_ci.csv`: 78 contacts and 42 previous-agent references point at `AGT-049` / `AGT-050`, which it does not list; `AGT-007` is listed twice |
 
 The headline result is `categorical_cleaning`: it should catch that `Email`,
 `email` and `EMAIL` are the same value, and likewise `chat` and `Chat`.
@@ -135,7 +137,7 @@ every planted defect, naming any it missed:
 python3 ci/check_recall.py
 ```
 
-Expected: `Recall check: 47/47 planted defects detected` and exit code 0.
+Expected: `Recall check: 50/50 planted defects detected` and exit code 0.
 
 The quality gate reads the run record the agent wrote
 (`ci/outputs/reports/data_quality_run_*.json`) and checks each task's totals
@@ -146,7 +148,7 @@ well as too much:
 python3 ci/quality_gate.py
 ```
 
-Expected: `Quality gate: 16 checks, 0 failure(s)` and exit code 0.
+Expected: `Quality gate: 20 checks, 0 failure(s)` and exit code 0.
 
 **Optional — run the test suite:**
 
@@ -155,7 +157,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `398 passed`, in a few seconds.
+Expected: `431 passed`, in a few seconds.
 
 ---
 

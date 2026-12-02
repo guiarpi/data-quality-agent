@@ -29,6 +29,7 @@ SEED = 42
 N_ROWS = 2_000
 OUT_PATH = Path("ci/outputs/contacts_ci.csv")
 MANIFEST_PATH = Path("ci/outputs/planted.json")
+AGENTS_PATH = Path("ci/outputs/agents_ci.csv")
 
 rng = random.Random(SEED)
 
@@ -301,17 +302,44 @@ for _col, _type in (("CONTACT_ID", "identifier"), ("CONTACT_DATE", "timestamp"),
     _plant(task="data_types", column=_col, defect="semantic_type",
            expected={"semantic_type": _type})
 
+# referential_integrity — a second file, agents_ci.csv, that contacts refer
+# to by AGENT_ID and PREVIOUS_AGENT_ID. Built without the random generator, so
+# the contacts data above is unchanged. AGT-049 and AGT-050 are missing from
+# it (orphans) and AGT-007 appears twice (a join would duplicate contacts).
+_teams = ["Tier 1", "Tier 2", "Escalation", "Billing"]
+agents = pd.DataFrame({
+    "AGENT_ID": [f"AGT-{i:03d}" for i in range(1, 49)],
+    "AGENT_TEAM": [_teams[i % 4] for i in range(1, 49)],
+    "AGENT_SITE": ["Lisbon" if i % 2 else "Dublin" for i in range(1, 49)],
+})
+agents = pd.concat([agents, pd.DataFrame([{"AGENT_ID": "AGT-007", "AGENT_TEAM": "Billing",
+                                           "AGENT_SITE": "Dublin"}])], ignore_index=True)
+_missing = ["AGT-049", "AGT-050"]
+_plant(task="referential_integrity", column="AGENT_ID", defect="orphan_key",
+       expected={"label": "contact_agent", "min_count": int(df["AGENT_ID"].isin(_missing).sum())},
+       note="Contacts handled by AGT-049 or AGT-050, which agents_ci.csv does not list")
+_plant(task="referential_integrity", column="AGENT_ID", defect="parent_key_not_unique",
+       expected={"label": "contact_agent", "min_count": 1},
+       note="AGT-007 appears twice in agents_ci.csv")
+_plant(task="referential_integrity", column="PREVIOUS_AGENT_ID", defect="orphan_key",
+       expected={"label": "previous_agent",
+                 "min_count": int(df["PREVIOUS_AGENT_ID"].isin(_missing).sum())},
+       note="Optional key: its nulls are allowed, but AGT-049 and AGT-050 are orphans")
+
 # ── Write outputs ────────────────────────────────────────────────────────────
 
 OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
 df.to_csv(OUT_PATH, index=False)
 print(f"Generated {len(df):,} rows → {OUT_PATH}")
+agents.to_csv(AGENTS_PATH, index=False)
+print(f"Generated {len(agents):,} agents → {AGENTS_PATH}")
 
 manifest = {
     "generator": "ci/generate_ci_data.py",
     "seed": SEED,
     "rows": len(df),
     "csv_path": str(OUT_PATH),
+    "datasets": {"agents": str(AGENTS_PATH)},
     "defects": planted,
 }
 MANIFEST_PATH.write_text(json.dumps(manifest, indent=2, default=str) + "\n", encoding="utf-8")

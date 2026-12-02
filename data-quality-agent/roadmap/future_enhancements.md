@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0 and P1 tiers done; P2.1–P2.3 done. The rest is backlog.
+**Status:** P0, P1 and P2 tiers done. P3 is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -757,6 +757,8 @@ find requests submitted twice within seconds.
 
 ## P2.4 — Referential integrity across files
 
+**Status:** ✅ Done — commit `c4479f6` on `feature/p2-4-referential-integrity`.
+
 **Effort:** 6–8 h · **Impact:** High · **Risk:** Medium · **Prerequisite:** P1.1
 
 ### Goal
@@ -795,6 +797,51 @@ suite is a prerequisite.
 A `datasets:` block declaring relationships, and a report quantifying orphaned
 keys for each. The agent moves from validating single tables to validating a
 schema.
+
+### Result
+
+- **Core:**
+  - `RunContext.frames` holds samples of the other CSVs named under the new
+    `datasets:` section. `sample_df` stays the primary CSV, so all
+    single-file tasks are unchanged: the 398 existing tests passed before any
+    new test was added.
+  - The runner samples each dataset the same way as the primary CSV, and
+    rejects a missing file, a missing `csv_path`, or the reserved name
+    `primary`.
+  - `agent.sampling.load_columns` reads every row of chosen columns.
+- **`agent/tasks/referential_integrity.py`** checks each relationship
+  (child → parent, `many_to_one` or `one_to_one`, `optional`) for:
+  - orphan keys
+  - empty keys where the relationship is required
+  - parent keys that are not unique
+  - repeated child keys in one-to-one relationships
+
+  **The parent's key columns are read in full:** with a sampled parent, keys
+  outside the sample would look orphaned. A test with a 500-row parent and
+  `sample_rows: 20` checks this. Keys compare as trimmed text, with
+  whole-number floats as integers (the ZIP-code lesson from P0.3), and NUL
+  bytes escaped (the P2.3 lesson). Composite keys compare together. Four
+  rate-measured issue types are keyed on the relationship label in the
+  knowledge base. The task is also wired into the review queue, the
+  dashboard card and trends.
+- **CI data:** `ci/generate_ci_data.py` also writes `agents_ci.csv` (48
+  agents; AGT-049 and AGT-050 missing; AGT-007 twice), without touching the
+  contacts data. Two relationships are checked:
+  - `contact_agent` (required): 78 orphan rows
+  - `previous_agent` (optional): 42 orphan rows; its 1,234 empty keys are
+    correctly not flagged
+
+  Both relationships report the duplicated parent key. Recall 50/50; the gate
+  has 4 new exact-range checks (20).
+- **NYC 311:** ships as a single file, so no relationships are declared. All
+  nine tasks run, with 0 warnings.
+- **Verification:**
+  - `tests/test_referential_integrity.py` has 28 tests; suite 398 → 431,
+    passing on pandas 2.2.3 and 3.1.2
+  - 15 deliberate breaks each failed a check, including sampling the parent
+    and the runner ignoring `datasets:`
+  - CI sequence on both pandas versions: 9/9 tasks, 0 warnings, recall
+    50/50, gate 20/20
 
 ---
 

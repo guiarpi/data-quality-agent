@@ -19,7 +19,7 @@ human review loop) is already in place — new tasks slot in without touching th
 
 ## All planned tasks complete 🎉
 
-All eight validation tasks are implemented (the eighth, duplicate rows, came from P2.3). The pipeline now covers the full
+All nine validation tasks are implemented (duplicate rows came from P2.3, referential integrity from P2.4). The pipeline now covers the full
 data quality lifecycle:
 
 | Stage | What it detects |
@@ -32,6 +32,7 @@ data quality lifecycle:
 | Statistics | IQR outliers, Z-score outliers, temporal anomalies |
 | Consistency | Case variants, near-duplicate labels, low-frequency categories |
 | Uniqueness | Exact, near and key-based duplicate rows |
+| Relationships | Orphan keys, empty required keys, non-unique parent or one-to-one child keys across CSVs |
 
 ## Enhancements shipped
 
@@ -43,7 +44,7 @@ data quality lifecycle:
 
 ## Future enhancements
 
-The P0 and P1 tiers and P2.1–P2.3 are done; the rest is backlog. Each item is scoped with subtasks, effort, impact and
+The P0, P1 and P2 tiers are done; the rest is backlog. Each item is scoped with subtasks, effort, impact and
 expected outcome in [`future_enhancements.md`](future_enhancements.md).
 
 | ID | Enhancement | Effort | Impact |
@@ -58,7 +59,7 @@ expected outcome in [`future_enhancements.md`](future_enhancements.md).
 | ~~P2.1~~ | ✅ Done (`9e7ee3d`) — Machine-readable (JSON) report output | 2–3 h | Medium |
 | ~~P2.2~~ | ✅ Done (`4141406`) — Trend tracking across runs | 5–7 h | High |
 | ~~P2.3~~ | ✅ Done (`6353880`) — Duplicate row detection | 3–4 h | Medium |
-| P2.4 | Referential integrity across files | 6–8 h | High |
+| ~~P2.4~~ | ✅ Done (`c4479f6`) — Referential integrity across files | 6–8 h | High |
 | P3.1 | LLM rule suggestion from dictionary | 4–6 h | Medium |
 | P3.2 | Warehouse-native execution | 15–20 h | High |
 

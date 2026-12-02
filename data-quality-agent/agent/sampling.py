@@ -150,6 +150,24 @@ def load_sample(csv_path: Path, config: dict[str, Any]) -> tuple[pd.DataFrame, S
     return _reparse(raw, kwargs), info
 
 
+def load_columns(csv_path: Path, columns: list[str], config: dict[str, Any]) -> pd.DataFrame:
+    """Every row of `columns` as text, not a sample.
+
+    For checks that need the complete set of values, such as the keys of a
+    parent table: a sampled parent would make present keys look missing.
+    Columns are matched case-insensitively; a missing one raises SamplingError.
+    Null handling follows the sampling config, as for samples.
+    """
+    cfg = sampling_config(config)
+    resolved = [_resolve_column(csv_path, c, what="column") for c in columns]
+    chunks = pd.read_csv(csv_path, usecols=resolved, dtype=str, chunksize=int(cfg["chunk_size"]),
+                         **read_kwargs(cfg))
+    frames = list(chunks)
+    if not frames:
+        return pd.DataFrame(columns=resolved, dtype=str)
+    return pd.concat(frames, ignore_index=True)[resolved]
+
+
 def describe_sample(info: SampleInfo | None, df: pd.DataFrame) -> str:
     """Report-header text; falls back to the row count when no info is known."""
     return info.describe() if info is not None else f"{len(df):,} rows (sampling method not recorded)"
@@ -193,14 +211,14 @@ def _random_rows(
     return keep.drop(columns=[_KEY, _ROW]), total
 
 
-def _resolve_column(csv_path: Path, name: str) -> str:
+def _resolve_column(csv_path: Path, name: str, what: str = "sampling.stratify_by column") -> str:
     header = list(pd.read_csv(csv_path, nrows=0).columns)
     if name in header:
         return name
     by_fold = {c.casefold(): c for c in header}
     if name.casefold() in by_fold:
         return by_fold[name.casefold()]
-    raise SamplingError(f"sampling.stratify_by column {name!r} is not in the CSV")
+    raise SamplingError(f"{what} {name!r} is not in the CSV")
 
 
 def _stratum_labels(values: pd.Series, unit: str) -> pd.Series:

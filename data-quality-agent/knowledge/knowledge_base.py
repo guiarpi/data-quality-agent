@@ -32,6 +32,10 @@ MEASURES: dict[str, str] = {
     "exact_duplicate": "rate",
     "near_duplicate": "rate",
     "duplicate_key": "rate",
+    "orphan_key": "rate",
+    "null_foreign_key": "rate",
+    "parent_key_not_unique": "rate",
+    "child_key_not_unique": "rate",
 }
 
 # Used when config does not set knowledge_base.tolerance.<issue_type>.
@@ -48,6 +52,10 @@ DEFAULT_TOLERANCES: dict[str, float] = {
     "exact_duplicate": 0.01,
     "near_duplicate": 0.01,
     "duplicate_key": 0.01,
+    "orphan_key": 0.01,
+    "null_foreign_key": 0.05,
+    "parent_key_not_unique": 0.01,
+    "child_key_not_unique": 0.01,
 }
 
 # Floating-point slack so a value exactly at accepted + tolerance stays suppressed.

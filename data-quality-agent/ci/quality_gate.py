@@ -98,6 +98,16 @@ THRESHOLDS: dict[str, dict[str, tuple[int, int]]] = {
         "near_duplicate_rows": (1, 1),
         "key_rules_with_duplicates": (1, 1),
     },
+    "referential_integrity": {
+        "relationships_checked": (2, 2),
+        # AGT-049 and AGT-050 are missing from agents_ci.csv; both relationships
+        # refer to them.
+        "relationships_with_orphans": (2, 2),
+        # AGT-007 is listed twice in agents_ci.csv, the parent of both.
+        "relationships_with_cardinality_issues": (2, 2),
+        # previous_agent is optional, so its nulls are not findings.
+        "relationships_with_null_keys": (0, 0),
+    },
 }
 
 # ---------------------------------------------------------------------------

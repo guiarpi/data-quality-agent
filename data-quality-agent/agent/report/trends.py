@@ -127,6 +127,12 @@ def metrics_of(record: dict[str, Any]) -> dict[str, float]:
         elif task == "duplicate_rows":
             for row in f.get("duplicate_rows", []):
                 put(_key(task, "duplicate_rate", row.get("label")), row.get("violation_rate"))
+        elif task == "referential_integrity":
+            for row in f.get("relationships", []):
+                keyed = row.get("child_rows", 0) - row.get("child_null_keys", 0)
+                if keyed > 0:
+                    put(_key(task, "orphan_rate", row.get("label")), row.get("orphan_rows", 0) / keyed)
+                put(_key(task, "duplicated_parent_keys", row.get("label")), row.get("duplicated_parent_keys"))
     return out
 
 
@@ -150,6 +156,8 @@ def findings_of(record: dict[str, Any]) -> set[str]:
             out |= {_key(task, "categorical_issues", r.get("column")) for r in f.get("categorical_findings", [])}
         elif task == "duplicate_rows":
             out |= {_key(task, f"{r.get('check')}_duplicates", r.get("label")) for r in f.get("duplicate_rows", [])}
+        elif task == "referential_integrity":
+            out |= {_key(task, r.get("issue"), r.get("label")) for r in f.get("referential_integrity", [])}
     return out
 
 

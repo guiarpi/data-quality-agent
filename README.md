@@ -44,13 +44,23 @@ Finds rows recorded more than once, which every column-by-column check misses. I
 
 Each finding shows sample groups and the columns whose values differ inside them.
 
-**9. HTML Dashboard**
+**9. Referential Integrity**
+Checks foreign-key relationships between CSVs. Each relationship is declared in config: a child key, its parent file and columns, `many_to_one` or `one_to_one`, and whether an empty key is allowed. The task reports four kinds of problem:
+
+- **Orphan keys:** child keys that no parent row has. An inner join silently drops these.
+- **Empty required keys.**
+- **Non-unique parent keys:** a join multiplies child rows.
+- **Repeated child keys** in a one-to-one relationship.
+
+The parent's key columns are read in full, not sampled, so a key that exists is never reported missing.
+
+**10. HTML Dashboard**
 After all tasks complete, the agent generates a single self-contained HTML file combining every task report into one page — KPI summary cards at the top (colour-coded green/amber by finding count), a sticky sidebar for navigation, and fully styled Markdown tables. Enabled by default; toggled with `html_report.enabled` in config.
 
-**10. LLM Semantic Deduplication (optional)**
+**11. LLM Semantic Deduplication (optional)**
 When `llm_dedup.enabled: true` is set and `ANTHROPIC_API_KEY` is present, fuzzy near-duplicate label pairs from the categorical cleaning task are sent to `claude-haiku-4-5` alongside the column's dictionary definition. The model returns a verdict (`same` / `different` / `uncertain`) and a one-line reasoning string, surfaced in both Markdown and HTML reports. Gracefully skipped when the package or key is absent.
 
-**11. CI/CD**
+**12. CI/CD**
 A GitHub Actions workflow (`.github/workflows/data_quality.yml`) runs on every push and pull request. It generates a synthetic 2,000-row CSV covering all dictionary columns, executes all quality tasks, checks that every defect planted in the data was detected (`ci/check_recall.py`), and evaluates minimum and maximum thresholds via `ci/quality_gate.py` — failing the build if a detector finds too little or too much. Reports are uploaded as downloadable workflow artifacts.
 
 Reports are written as timestamped Markdown files so every run is traceable and comparable over time.
@@ -78,6 +88,7 @@ data-quality-agent/
 │       ├── outliers.py             # IQR + Z-score + temporal outlier detection
 │       ├── categorical_cleaning.py # Case variants, fuzzy near-duplicates, low-frequency
 │       ├── duplicate_rows.py       # Exact, near and key-based duplicate rows
+│       ├── referential_integrity.py # Orphan keys and cardinality across CSVs
 │       └── llm_dedup.py            # Optional LLM semantic deduplication (claude-haiku)
 ├── ci/
 │   ├── generate_ci_data.py     # Synthetic CSV + planted-defect manifest for GitHub Actions
@@ -192,6 +203,7 @@ invalid_entries_report_YYYYMMDD_HHMMSS.md
 outliers_report_YYYYMMDD_HHMMSS.md
 categorical_cleaning_report_YYYYMMDD_HHMMSS.md
 duplicate_rows_report_YYYYMMDD_HHMMSS.md
+referential_integrity_report_YYYYMMDD_HHMMSS.md
 data_quality_dashboard_YYYYMMDD_HHMMSS.html   ← combined dashboard
 data_quality_run_YYYYMMDD_HHMMSS.json         ← machine-readable run record
 ```
