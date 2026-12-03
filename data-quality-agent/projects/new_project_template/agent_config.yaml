@@ -36,6 +36,22 @@ trends:
     rate: 0.01                #   1 percentage point for rates
     count: 1                  #   1 for counts
 
+rule_suggestion:
+  # python -m agent.suggest_rules proposes impossible_values range rules and
+  # invalid_entries enum / pattern rules from the data dictionary, dry-runs
+  # them on the sample, and writes suggested_rules_<timestamp>.yaml for review.
+  # Nothing is added to this config automatically.
+  output_dir: "projects/new_project_template/outputs/suggestions"
+  min_confidence: 0.5         # suggestions below this are listed separately
+  dry_run: true               # show what each rule would flag on the sample
+  warn_violation_rate: 0.2    # mark rules that would flag 20% or more of values
+  # Optional: also ask Claude (paid API; needs ANTHROPIC_API_KEY and
+  # pip install anthropic). The --llm / --no-llm flags override this.
+  use_llm: false
+  model: "claude-haiku-4-5-20251001"
+  rows_per_request: 40        # dictionary rows per API request
+  timeout: 60
+
 llm_dedup:
   # LLM-assisted semantic deduplication for categorical near-duplicate pairs.
   # Requires: pip install anthropic  AND  ANTHROPIC_API_KEY env variable set.

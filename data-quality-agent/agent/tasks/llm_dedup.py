@@ -90,15 +90,16 @@ def user_message(pair: dict[str, Any], column: str, dict_definition: str) -> str
     )
 
 
-def parse_response(response: Any) -> tuple[str, str]:
-    """(verdict, reasoning) from a Messages API response.
+def response_json(response: Any) -> Any:
+    """The JSON value in a Messages API response's first text block.
 
-    Raises AssessmentError for a refusal, a truncated answer, no text block,
-    or text that is not the requested JSON object.
+    Raises AssessmentError for a refusal, no text block, or text that is not
+    JSON (noting when the answer was cut off at max_tokens). Shared with
+    agent.suggest_rules.
     """
     stop = getattr(response, "stop_reason", None)
     if stop == "refusal":
-        raise AssessmentError("the model declined to assess this pair")
+        raise AssessmentError("the model declined to answer (refusal)")
     # The answer is the first text block; thinking blocks may come before it.
     text = next((b.text for b in (getattr(response, "content", None) or [])
                  if getattr(b, "type", None) == "text"), None)
@@ -112,11 +113,21 @@ def parse_response(response: Any) -> tuple[str, str]:
             raw = raw[4:]
         raw = raw.strip()
     try:
-        parsed = json.loads(raw)
+        return json.loads(raw)
     except json.JSONDecodeError as exc:
         hint = " (answer cut off at max_tokens)" if stop == "max_tokens" else ""
         raise AssessmentError(f"answer is not JSON{hint}: {raw[:80]!r}") from exc
+
+
+def parse_response(response: Any) -> tuple[str, str]:
+    """(verdict, reasoning) from a Messages API response.
+
+    Raises AssessmentError for a refusal, a truncated answer, no text block,
+    or text that is not the requested JSON object.
+    """
+    parsed = response_json(response)
     if not isinstance(parsed, dict):
+        raw = json.dumps(parsed)
         raise AssessmentError(f"answer is not a JSON object: {raw[:80]!r}")
     verdict = str(parsed.get("verdict", "")).strip().lower()
     if verdict not in _VERDICTS:
