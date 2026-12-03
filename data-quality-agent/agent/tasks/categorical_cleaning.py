@@ -13,6 +13,7 @@ from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult, skipped_section
 from agent.tasks.dtypes import is_text_dtype
 from agent.tasks.llm_dedup import assess_pairs as _llm_assess_pairs
+from agent.tasks.semantic_match import DIFFERENT, SAME, Judge
 from knowledge.knowledge_base import (
     RESURFACED_LABEL,
     KnowledgeBase,
@@ -21,6 +22,7 @@ from knowledge.knowledge_base import (
 )
 
 _SAMPLE_SIZE = 5
+_DISMISSED_SHOWN = 10   # dismissed look-alike pairs listed per column in the report
 _DOUBLE_SPACE = re.compile(r" {2,}")
 
 
@@ -112,6 +114,54 @@ def _fuzzy_pairs(
     return sorted(pairs, key=lambda p: p["similarity"], reverse=True)
 
 
+def _semantic_review(
+    value_counts: Counter,
+    fuzzy: list[dict[str, Any]],
+    exclude_norms: set[str],
+    judge: Judge,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(pairs, dismissed): apply the free semantic matcher (F2).
+
+    A fuzzy pair the matcher judges different (Austria / Australia) is moved
+    to `dismissed`, with the reason. A pair it judges the same is kept and
+    labelled with the reason. Pairs string similarity missed but the matcher
+    judges the same (UK / United Kingdom) are added with `match: semantic`.
+    """
+    kept: list[dict[str, Any]] = []
+    dismissed: list[dict[str, Any]] = []
+    seen: set[frozenset[str]] = set()
+    for pair in fuzzy:
+        seen.add(frozenset((pair["a"], pair["b"])))
+        v = judge(pair["a"], pair["b"])
+        if v.verdict == DIFFERENT:
+            dismissed.append({**pair, "reason": v.reason})
+            continue
+        kept.append({**pair, "match": "string", **({"reason": v.reason} if v.verdict == SAME else {})})
+
+    norm_to_best: dict[str, str] = {}
+    for v in value_counts:
+        norm = _normalise(v)
+        if norm in exclude_norms:
+            continue
+        if norm not in norm_to_best or value_counts[v] > value_counts[norm_to_best[norm]]:
+            norm_to_best[norm] = v
+    candidates = list(norm_to_best.values())
+    for i in range(len(candidates)):
+        for j in range(i + 1, len(candidates)):
+            a, b = candidates[i], candidates[j]
+            if frozenset((a, b)) in seen:
+                continue
+            v = judge(a, b)
+            if v.verdict != SAME:
+                continue
+            if value_counts[b] > value_counts[a]:
+                a, b = b, a
+            ratio = difflib.SequenceMatcher(None, _normalise(a), _normalise(b)).ratio()
+            kept.append({"a": a, "b": b, "similarity": round(ratio, 3), "count_a": value_counts[a],
+                         "count_b": value_counts[b], "match": "semantic", "reason": v.reason})
+    return kept, dismissed
+
+
 def _low_frequency(
     value_counts: Counter,
     total_rows: int,
@@ -141,6 +191,8 @@ class CategoricalCleaningTask(BaseTask):
         cfg = ctx.config.get("categorical_cleaning", {})
         dd_cfg = ctx.config.get("data_dictionary", {})
         llm_cfg = ctx.config.get("llm_dedup", {})
+        semantic = bool(cfg.get("semantic_matching", True))
+        judge = Judge(cfg.get("synonyms") or []) if semantic else None
 
         csv_path = (ctx.base_dir / dd_cfg["csv_path"]).resolve()
         max_cardinality = int(cfg.get("max_cardinality", 50))
@@ -176,6 +228,9 @@ class CategoricalCleaningTask(BaseTask):
         findings: list[dict[str, Any]] = []
         suppressed: list[dict[str, Any]] = []
         skipped: list[str] = []
+        # Dismissed look-alikes from every column, including columns with no
+        # other issue (which produce no finding of their own).
+        all_dismissed: list[dict[str, Any]] = []
 
         for col in df.columns:
             col_cf = col.casefold()
@@ -213,6 +268,10 @@ class CategoricalCleaningTask(BaseTask):
 
             # --- Fuzzy near-duplicate pairs ---
             fuzzy = _fuzzy_pairs(counts, similarity_threshold, variant_norms)
+            dismissed: list[dict[str, Any]] = []
+            if judge is not None:
+                fuzzy, dismissed = _semantic_review(counts, fuzzy, variant_norms, judge)
+                all_dismissed.extend({"column": col, **p} for p in dismissed)
 
             # --- LLM semantic assessment (optional) ---
             if fuzzy and llm_cfg.get("enabled", False):
@@ -251,6 +310,7 @@ class CategoricalCleaningTask(BaseTask):
                 "has_low_frequency": has_low_freq,
                 "case_variant_groups": variant_groups,
                 "fuzzy_pairs": fuzzy,
+                "dismissed_pairs": dismissed,
                 "low_frequency": low_freq,
                 "value_counts": dict(counts.most_common()),
             }
@@ -270,6 +330,8 @@ class CategoricalCleaningTask(BaseTask):
                 max_cardinality=max_cardinality,
                 similarity_threshold=similarity_threshold,
                 low_freq_threshold=low_freq_threshold,
+                semantic=semantic,
+                all_dismissed=all_dismissed,
                 findings=findings,
                 suppressed=suppressed,
                 skipped=skipped,
@@ -284,6 +346,9 @@ class CategoricalCleaningTask(BaseTask):
                 "columns_analysed": len(findings) + len(suppressed),
                 "columns_with_case_variants": sum(1 for f in findings if f["has_case_variants"]),
                 "columns_with_fuzzy_pairs": sum(1 for f in findings if f["has_fuzzy_pairs"]),
+                "semantic_pairs": sum(p.get("match") == "semantic"
+                                      for f in findings for p in f["fuzzy_pairs"]),
+                "dismissed_lookalike_pairs": len(all_dismissed),
                 "columns_with_low_frequency": sum(1 for f in findings if f["has_low_frequency"]),
                 "suppressed_by_learnings": len(suppressed),
                 "resurfaced_count": count_resurfaced(findings),
@@ -292,6 +357,7 @@ class CategoricalCleaningTask(BaseTask):
             raw_findings={
                 "categorical_findings": findings,
                 "suppressed": suppressed,
+                "dismissed_pairs": all_dismissed,
                 "kb_path": str(kb_path),
             },
         )
@@ -344,6 +410,26 @@ def _parse_dict_definitions(md_text: str) -> dict[str, str]:
 # Report rendering
 # ---------------------------------------------------------------------------
 
+def _quiet_dismissed_section(
+    findings: list[dict[str, Any]], all_dismissed: list[dict[str, Any]] | None
+) -> list[str]:
+    """Dismissed look-alikes in columns that have no finding of their own."""
+    reported = {f["column"] for f in findings}
+    quiet: dict[str, list[dict[str, Any]]] = {}
+    for p in all_dismissed or []:
+        if p["column"] not in reported:
+            quiet.setdefault(p["column"], []).append(p)
+    if not quiet:
+        return []
+    lines = ["## Look-alike pairs dismissed in columns with no other issue", "",
+             "| Column | Pairs | Example | Reason |", "| --- | ---: | --- | --- |"]
+    for col, pairs in quiet.items():
+        ex = pairs[0]
+        lines.append(f"| `{col}` | {len(pairs):,} | `{ex['a']}` / `{ex['b']}` | {ex['reason']} |")
+    lines.append("")
+    return lines
+
+
 def _render_report(
     *,
     csv_path: Path,
@@ -354,6 +440,8 @@ def _render_report(
     findings: list[dict[str, Any]],
     suppressed: list[dict[str, Any]],
     skipped: list[str],
+    semantic: bool = True,
+    all_dismissed: list[dict[str, Any]] | None = None,
 ) -> str:
     lines = [
         "# Categorical cleaning quality report",
@@ -362,6 +450,7 @@ def _render_report(
         f"- **Sample:** {sample_desc}",
         f"- **Max cardinality analysed:** {max_cardinality}",
         f"- **Fuzzy similarity threshold:** {similarity_threshold}",
+        f"- **Semantic matching:** {'on (abbreviations, initials, spelling, synonyms; look-alikes dismissed)' if semantic else 'off'}",
         f"- **Low-frequency threshold:** {low_freq_threshold:.1%}",
         "",
         "## Summary",
@@ -372,6 +461,9 @@ def _render_report(
         f"{sum(1 for f in findings if f['has_case_variants'])} |",
         f"| Columns with fuzzy near-duplicate pairs | "
         f"{sum(1 for f in findings if f['has_fuzzy_pairs'])} |",
+        f"| Pairs found by semantic matching | "
+        f"{sum(p.get('match') == 'semantic' for f in findings for p in f['fuzzy_pairs'])} |",
+        f"| Look-alike pairs dismissed | {len(all_dismissed or [])} |",
         f"| Columns with low-frequency categories | "
         f"{sum(1 for f in findings if f['has_low_frequency'])} |",
         f"| Findings suppressed by prior learnings | {len(suppressed)} |",
@@ -382,6 +474,7 @@ def _render_report(
 
     if not findings:
         lines.extend(["_No categorical cleaning issues found._", ""])
+        lines.extend(_quiet_dismissed_section(findings, all_dismissed))
         return "\n".join(lines)
 
     for f in findings:
@@ -422,7 +515,8 @@ def _render_report(
         if f["has_fuzzy_pairs"]:
             lines.extend(["### Fuzzy near-duplicate pairs", ""])
             lines.append(
-                f"_Pairs with string similarity ≥ {similarity_threshold}. "
+                f"_Pairs with string similarity ≥ {similarity_threshold}, or the same meaning "
+                "written differently (Why). "
                 "These may be the same concept entered differently — verify before merging._"
             )
             lines.append("")
@@ -442,14 +536,26 @@ def _render_report(
                     )
             else:
                 lines.extend([
-                    "| Value A | Value B | Similarity | Count A | Count B |",
-                    "| --- | --- | ---: | ---: | ---: |",
+                    "| Value A | Value B | Similarity | Count A | Count B | Why |",
+                    "| --- | --- | ---: | ---: | ---: | --- |",
                 ])
                 for p in f["fuzzy_pairs"]:
                     lines.append(
                         f"| `{p['a']}` | `{p['b']}` | {p['similarity']:.0%} "
-                        f"| {p['count_a']:,} | {p['count_b']:,} |"
+                        f"| {p['count_a']:,} | {p['count_b']:,} | {p.get('reason', 'similar strings')} |"
                     )
+            lines.append("")
+
+        if f.get("dismissed_pairs"):
+            lines.extend(["### Look-alike pairs dismissed", ""])
+            lines.append("_Similar strings judged to mean different things; not counted as issues._")
+            lines.append("")
+            lines.extend(["| Value A | Value B | Similarity | Reason |", "| --- | --- | ---: | --- |"])
+            for p in f["dismissed_pairs"][:_DISMISSED_SHOWN]:
+                lines.append(f"| `{p['a']}` | `{p['b']}` | {p['similarity']:.0%} | {p['reason']} |")
+            extra = len(f["dismissed_pairs"]) - _DISMISSED_SHOWN
+            if extra > 0:
+                lines.append(f"| … | … | | and {extra:,} more (all in the JSON run record) |")
             lines.append("")
 
         # Low-frequency
@@ -468,6 +574,7 @@ def _render_report(
                 lines.append(f"| `{lf['value']}` | {lf['count']:,} | {lf['rate']:.2%} |")
             lines.append("")
 
+    lines.extend(_quiet_dismissed_section(findings, all_dismissed))
     lines.extend(skipped_section(skipped))
 
     # Suppressed

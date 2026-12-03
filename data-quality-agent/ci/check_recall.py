@@ -147,6 +147,26 @@ def _fuzzy_pair(raw: dict, d: dict) -> tuple[bool, str]:
     return False, f"no fuzzy pair {sorted(want)}"
 
 
+def _semantic_pair(raw: dict, d: dict) -> tuple[bool, str]:
+    want = set(d["expected"]["pair"])
+    for f in _for_column(raw.get("categorical_findings", []), d["column"]):
+        for pair in f.get("fuzzy_pairs", []):
+            if {pair.get("a"), pair.get("b")} == want and pair.get("match") == "semantic":
+                return True, f"semantic: {pair.get('reason')}"
+    return False, f"no semantic pair {sorted(want)}"
+
+
+def _dismissed_pair(raw: dict, d: dict) -> tuple[bool, str]:
+    want = set(d["expected"]["pair"])
+    for f in _for_column(raw.get("categorical_findings", []), d["column"]):
+        if any({p.get("a"), p.get("b")} == want for p in f.get("fuzzy_pairs", [])):
+            return False, f"{sorted(want)} reported as a near-duplicate"
+    for pair in _for_column(raw.get("dismissed_pairs", []), d["column"]):
+        if {pair.get("a"), pair.get("b")} == want:
+            return True, f"dismissed: {pair.get('reason')}"
+    return False, f"{sorted(want)} not among the dismissed look-alike pairs"
+
+
 def _low_frequency(raw: dict, d: dict) -> tuple[bool, str]:
     want = d["expected"]["value"]
     for f in _for_column(raw.get("categorical_findings", []), d["column"]):
@@ -185,6 +205,8 @@ CHECKERS: dict[tuple[str, str], Checker] = {
     ("categorical_cleaning", "case_variants"): _case_variants,
     ("categorical_cleaning", "fuzzy_pair"): _fuzzy_pair,
     ("categorical_cleaning", "low_frequency"): _low_frequency,
+    ("categorical_cleaning", "semantic_pair"): _semantic_pair,
+    ("categorical_cleaning", "dismissed_pair"): _dismissed_pair,
     ("duplicate_rows", "exact_duplicates"): _duplicates,
     ("duplicate_rows", "near_duplicates"): _duplicates,
     ("duplicate_rows", "key_duplicates"): _duplicates,

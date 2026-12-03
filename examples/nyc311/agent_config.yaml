@@ -153,6 +153,8 @@ categorical_cleaning:
   knowledge_base_path: "../examples/nyc311/learnings.json"
   max_cardinality: 60
   similarity_threshold: 0.85
+  semantic_matching: true     # free: initials, abbreviations, spelling; dismisses look-alikes
+  synonyms: []                # e.g. [[Germany, Deutschland, DE]]
   low_frequency_threshold: 0.01
   columns_include: []
   columns_exclude:

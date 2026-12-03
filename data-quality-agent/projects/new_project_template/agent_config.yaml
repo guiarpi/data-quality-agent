@@ -78,6 +78,12 @@ categorical_cleaning:
   knowledge_base_path: "projects/new_project_template/knowledge/learnings.json"
   max_cardinality: 50
   similarity_threshold: 0.85
+  # Free semantic matching (no API): finds pairs written differently that mean
+  # the same (UK / United Kingdom, St. / Saint, Colour / Color) and dismisses
+  # look-alikes that differ (Austria / Australia, AGT-021 / AGT-031).
+  semantic_matching: true
+  # Your own same-meaning groups, e.g. [[Germany, Deutschland, DE]]
+  synonyms: []
   low_frequency_threshold: 0.01
   columns_include: []
   # Add free-text or ID columns to exclude from categorical analysis

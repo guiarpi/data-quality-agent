@@ -123,7 +123,7 @@ task, so you can confirm the agent is working correctly:
 | `impossible_values` | 3 of 4 rules violated — NPS of 11, CSAT of 0, a negative wait time |
 | `invalid_entries` | 2 rule violations (channel `sms`, month `2024/03`); 1 column with placeholders (`TBD`); 1 with whitespace |
 | `outliers` | 1 numeric column with outliers (`WAIT_TIME_SEC` = 99999); 1 timestamp column with a 1999 date |
-| `categorical_cleaning` | 3 columns with case variants, 4 with fuzzy near-duplicates, 3 with low-frequency categories |
+| `categorical_cleaning` | 3 columns with case variants; 3 with near-duplicate pairs, 1 of them found by semantic matching (`T1` = `Tier 1`); 1,050 look-alike pairs dismissed (IDs such as `AGT-021` / `AGT-031`, and `Resolved` / `Unresolved`); 4 with low-frequency categories |
 | `duplicate_rows` | 3 exact duplicate rows; 1 near duplicate (`CHANNEL` `email` / `EMAIL`); 4 rows reusing a `CONTACT_ID` |
 | `referential_integrity` | Contacts checked against `agents_ci.csv`: 78 contacts and 42 previous-agent references point at `AGT-049` / `AGT-050`, which it does not list; `AGT-007` is listed twice |
 
@@ -137,7 +137,7 @@ every planted defect, naming any it missed:
 python3 ci/check_recall.py
 ```
 
-Expected: `Recall check: 50/50 planted defects detected` and exit code 0.
+Expected: `Recall check: 53/53 planted defects detected` and exit code 0.
 
 The quality gate reads the run record the agent wrote
 (`ci/outputs/reports/data_quality_run_*.json`) and checks each task's totals
@@ -148,7 +148,7 @@ well as too much:
 python3 ci/quality_gate.py
 ```
 
-Expected: `Quality gate: 20 checks, 0 failure(s)` and exit code 0.
+Expected: `Quality gate: 22 checks, 0 failure(s)` and exit code 0.
 
 **Optional — run the test suite:**
 
@@ -157,7 +157,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `553 passed`, in a few seconds.
+Expected: `615 passed`, in a few seconds.
 
 ---
 

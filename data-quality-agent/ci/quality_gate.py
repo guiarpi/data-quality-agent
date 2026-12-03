@@ -84,12 +84,18 @@ THRESHOLDS: dict[str, dict[str, tuple[int, int]]] = {
     "categorical_cleaning": {
         # CHANNEL, AGENT_TEAM and DISPOSITION carry planted case variants.
         "columns_with_case_variants": (3, 3),
-        # One planted fuzzy pair (DISPOSITION); ID columns such as AGENT_ID
-        # also produce look-alike pairs, so allow up to 4.
-        "columns_with_fuzzy_pairs": (1, 4),
-        # Planted rare values in CHANNEL and CONTACT_MONTH; AGENT_ID also has
-        # a few rarely assigned agents.
-        "columns_with_low_frequency": (2, 3),
+        # Planted pairs in DISPOSITION (Amend Booking), CONTACT_MONTH (2024/03)
+        # and AGENT_TEAM (T1, found by semantic matching). ID look-alikes such
+        # as AGT-021 / AGT-031 are dismissed, so the count is exact.
+        "columns_with_fuzzy_pairs": (3, 3),
+        "semantic_pairs": (1, 1),
+        # AGENT_ID, PREVIOUS_AGENT_ID and CONTACT_MONTH give 1,050 digit-only
+        # look-alike pairs (AGT-021 / AGT-031), plus Resolved / Unresolved;
+        # far fewer means the matcher stopped dismissing them.
+        "dismissed_lookalike_pairs": (1000, 1100),
+        # Planted rare values in CHANNEL, CONTACT_MONTH and AGENT_TEAM (T1);
+        # PREVIOUS_AGENT_ID also has a few rarely assigned agents.
+        "columns_with_low_frequency": (4, 4),
     },
     "duplicate_rows": {
         # Planted in rows 130–138; the random base data has no duplicates, so

@@ -482,9 +482,21 @@ def test_categorical_defaults(tmp_path):
     assert (cat["has_case_variants"], cat["has_fuzzy_pairs"], cat["has_low_frequency"]) == (False, True, True)
     assert cat["value_counts"] == {"Electronics": 120, "Electronic": 77, "Toys": 2, "Garden": 1}
     assert result.findings == {"columns_analysed": 2, "columns_with_case_variants": 1,
-                               "columns_with_fuzzy_pairs": 1, "columns_with_low_frequency": 1,
+                               "columns_with_fuzzy_pairs": 1, "semantic_pairs": 0,
+                               "dismissed_lookalike_pairs": 0, "columns_with_low_frequency": 1,
                                "suppressed_by_learnings": 0, "resurfaced_count": 0}
+    assert cat["fuzzy_pairs"][0]["match"] == "string"
+    assert cat["fuzzy_pairs"][0]["reason"] == "singular and plural"
     assert "wide (cardinality 51 > max 50)" in report_text(result)
+
+
+def test_categorical_semantic_matching_off(tmp_path):
+    config = minimal_config(tmp_path, categorical_cleaning={
+        "similarity_threshold": 0.99, "semantic_matching": False})
+    result = ok(CategoricalCleaningTask(), tmp_path, config, categorical_frame())
+    cat = {f["column"]: f for f in result.raw_findings["categorical_findings"]}["cat"]
+    assert cat["fuzzy_pairs"] == [] and cat["dismissed_pairs"] == []
+    assert "**Semantic matching:** off" in report_text(result)
 
 
 def test_categorical_configured(tmp_path):
@@ -495,7 +507,9 @@ def test_categorical_configured(tmp_path):
     by_col = {f["column"]: f for f in result.raw_findings["categorical_findings"]}
     assert list(by_col) == ["wide", "cat"]               # wide is now evaluated: rare values at 2%
     assert by_col["wide"]["low_frequency"] and not by_col["wide"]["fuzzy_pairs"]
-    assert by_col["cat"]["fuzzy_pairs"] == []
+    # Below the 0.99 threshold, the semantic matcher still finds singular / plural.
+    assert [(p["a"], p["b"], p["match"], p["reason"]) for p in by_col["cat"]["fuzzy_pairs"]] == [
+        ("Electronics", "Electronic", "semantic", "singular and plural")]
     assert [r["value"] for r in by_col["cat"]["low_frequency"]] == ["Garden", "Toys"]
     text = report_text(result)
     assert "fifty (excluded)" in text
