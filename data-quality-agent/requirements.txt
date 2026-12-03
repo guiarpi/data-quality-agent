@@ -3,3 +3,6 @@ PyYAML>=6.0
 markdown>=3.4
 # Optional — required only for LLM-assisted semantic deduplication:
 # anthropic>=0.25
+# Optional — required only for execution.backend: duckdb (full-file checks)
+# and for Parquet input:
+# duckdb>=2.0

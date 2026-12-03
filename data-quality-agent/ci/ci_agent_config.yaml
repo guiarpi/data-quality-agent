@@ -203,6 +203,9 @@ knowledge_base:
   # null = never expire.
   review_after_days: null
 
+execution:
+  backend: pandas         # or duckdb: every row of the file (see config/agent_config.yaml)
+
 # Sampling — which rows the tasks analyse (data_dictionary.sample_rows sets how many).
 #   random      (default) uniform random sample; reproducible with `seed`; read in
 #               chunks so large files never load in full

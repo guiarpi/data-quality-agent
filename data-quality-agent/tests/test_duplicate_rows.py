@@ -275,3 +275,27 @@ def test_nul_bytes_in_values_do_not_merge_rows(env):
     found = by_label(dup(env, df, keys=[{"label": "code_unique", "columns": ["code"]}]))
     assert found["exact"]["sample_groups"][0]["rows"] == [0, 2]
     assert found["code_unique"]["duplicate_rows"] == 1
+
+
+# ── Row ids are built a column at a time (F4) ────────────────────────────────
+
+def test_row_ids_tell_a_value_from_a_null():
+    from agent.tasks.duplicate_rows import _row_ids
+    ids = _row_ids(pd.DataFrame({"a": ["a", "a", "a"], "b": ["x", None, None]}))
+    assert ids[0] != ids[1] and ids[1] == ids[2]          # a null equals a null, not "x"
+
+
+def test_row_ids_group_exactly_as_a_groupby_over_all_columns():
+    """The column-at-a-time ids must partition rows as the old single groupby did."""
+    import numpy as np
+    from agent.tasks.duplicate_rows import _row_ids, _text
+    rng = np.random.default_rng(0)
+    for trial in range(300):
+        n, k = int(rng.integers(1, 40)), int(rng.integers(1, 5))
+        frame = pd.DataFrame({f"c{j}": rng.choice(["a", "b", None, "a\x00b", "a\x00c", "1"], n).tolist()
+                              for j in range(k)})
+        text = _text(frame)
+        old = text.groupby(list(text.columns), dropna=False, sort=False).ngroup()
+        new = _row_ids(frame)
+        pairs = set(zip(old.tolist(), new.tolist()))
+        assert len(pairs) == len(set(old)) == len(set(new)), (trial, frame)

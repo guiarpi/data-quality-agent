@@ -15,6 +15,11 @@ Methods (config `sampling.method`):
               stratum; strata smaller than their share give all their rows and
               the shortfall is spread over the rest.
 
+A Parquet file (.parquet, .pq) is read through DuckDB as text, as if exported
+to CSV, so it is sampled and typed exactly like a CSV; it needs the duckdb
+package. With `execution.backend: duckdb` the tasks read the whole file
+instead (agent/fullscan.py) and SampleInfo.method is "full".
+
 Sampled rows keep their original file order. When the file has no more rows
 than `sample_rows`, every method returns the whole file.
 
@@ -70,6 +75,8 @@ class SampleInfo:
         """One line for report headers, e.g.
         'random sample (seed 42): 50,000 of 1,203,551 rows'."""
         of = f" of {self.rows_in_file:,}" if self.rows_in_file is not None else ""
+        if self.method == "full":
+            return f"all {self.rows_sampled:,} rows (full file, DuckDB backend)"
         if self.rows_in_file is not None and self.rows_sampled >= self.rows_in_file:
             return f"all {self.rows_sampled:,} rows (file has no more than sample_rows = {self.sample_rows:,})"
         if self.method == "head":
@@ -124,6 +131,17 @@ def load_sample(csv_path: Path, config: dict[str, Any]) -> tuple[pd.DataFrame, S
     n = cfg["sample_rows"]
     kwargs = read_kwargs(cfg)
 
+    if cfg["method"] == "head" and _is_parquet(csv_path):
+        parts, got = [], 0
+        for chunk in _raw_chunks(csv_path, n):
+            parts.append(chunk)
+            got += len(chunk)
+            if got > n:
+                break
+        raw = pd.concat(parts, ignore_index=True)
+        rows_in_file = len(raw) if len(raw) <= n else None
+        raw = raw.head(n)
+        return _reparse(raw, kwargs), SampleInfo("head", None, n, len(raw), rows_in_file)
     if cfg["method"] == "head":
         df = pd.read_csv(csv_path, nrows=n, **kwargs)
         # Reading fewer than n rows means we reached the end of the file.
@@ -160,9 +178,14 @@ def load_columns(csv_path: Path, columns: list[str], config: dict[str, Any]) -> 
     """
     cfg = sampling_config(config)
     resolved = [_resolve_column(csv_path, c, what="column") for c in columns]
-    chunks = pd.read_csv(csv_path, usecols=resolved, dtype=str, chunksize=int(cfg["chunk_size"]),
-                         **read_kwargs(cfg))
-    frames = list(chunks)
+    if _is_parquet(csv_path):
+        null = set(read_kwargs(cfg)["na_values"])
+        frames = [raw.where(~raw.isin(null))
+                  for raw in _raw_chunks(csv_path, int(cfg["chunk_size"]), usecols=resolved) if len(raw)]
+    else:
+        chunks = pd.read_csv(csv_path, usecols=resolved, dtype=str, chunksize=int(cfg["chunk_size"]),
+                             **read_kwargs(cfg))
+        frames = list(chunks)
     if not frames:
         return pd.DataFrame(columns=resolved, dtype=str)
     return pd.concat(frames, ignore_index=True)[resolved]
@@ -176,9 +199,23 @@ def describe_sample(info: SampleInfo | None, df: pd.DataFrame) -> str:
 # ── Internals ────────────────────────────────────────────────────────────────
 
 
+def _is_parquet(path: Path) -> bool:
+    from agent.fullscan import is_parquet
+    return is_parquet(path)
+
+
+def _parquet_reader() -> Any:
+    from agent import fullscan
+    if not fullscan.duckdb_available():
+        raise SamplingError("reading a Parquet file needs the duckdb package (pip install duckdb)")
+    return fullscan
+
+
 def _raw_chunks(csv_path: Path, chunk_size: int, usecols: list[str] | None = None):
     """Yield chunks as untouched strings, so selection never depends on how a
     chunk's dtypes happen to be inferred."""
+    if _is_parquet(csv_path):
+        return _parquet_reader().raw_chunks(csv_path, chunk_size, usecols)
     return pd.read_csv(
         csv_path, dtype=str, keep_default_na=False, na_filter=False,
         chunksize=chunk_size, usecols=usecols,
@@ -206,13 +243,22 @@ def _random_rows(
         if len(keep) > n:
             keep = keep.nsmallest(n, _KEY)
     if keep is None:
-        return pd.read_csv(csv_path, dtype=str, nrows=0), 0
+        return _empty(csv_path), 0
     keep = keep.sort_values(_ROW)
     return keep.drop(columns=[_KEY, _ROW]), total
 
 
+def _empty(csv_path: Path) -> pd.DataFrame:
+    if _is_parquet(csv_path):
+        return pd.DataFrame({c: pd.Series([], dtype=str) for c in _parquet_reader().header(csv_path)})
+    return pd.read_csv(csv_path, dtype=str, nrows=0)
+
+
 def _resolve_column(csv_path: Path, name: str, what: str = "sampling.stratify_by column") -> str:
-    header = list(pd.read_csv(csv_path, nrows=0).columns)
+    if _is_parquet(csv_path):
+        header = _parquet_reader().header(csv_path)
+    else:
+        header = list(pd.read_csv(csv_path, nrows=0).columns)
     if name in header:
         return name
     by_fold = {c.casefold(): c for c in header}
@@ -282,6 +328,6 @@ def _stratified_rows(
         rank = keep.groupby(_STRATUM)[_KEY].rank(method="first")
         keep = keep[rank <= keep[_STRATUM].map(quotas)]
     if keep is None:
-        return pd.read_csv(csv_path, dtype=str, nrows=0), 0
+        return _empty(csv_path), 0
     keep = keep.sort_values(_ROW)
     return keep.drop(columns=[_KEY, _ROW, _STRATUM]), total

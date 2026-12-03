@@ -146,7 +146,14 @@ def write_run_record(path: Path, record: dict[str, Any]) -> Path:
 
 
 def run_record_path(reports_dir: Path, stamp: str) -> Path:
-    return reports_dir / f"{FILE_PREFIX}{stamp}.json"
+    """A new file for this run. Two runs in the same second (CI runs the agent
+    twice, once per backend) get _2, _3 ...; the names still sort oldest first."""
+    path = reports_dir / f"{FILE_PREFIX}{stamp}.json"
+    n = 2
+    while path.exists():
+        path = reports_dir / f"{FILE_PREFIX}{stamp}_{n}.json"
+        n += 1
+    return path
 
 
 def latest_run_record(reports_dir: Path) -> Path | None:
