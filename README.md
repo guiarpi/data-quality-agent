@@ -35,6 +35,8 @@ Runs both IQR (interquartile range) and Z-score methods on every numeric column 
 **7. Categorical Cleaning**
 Surfaces consistency issues in low-cardinality string columns. Detects case and whitespace variants of the same concept (e.g. `"Email"` vs `"email"` vs `"EMAIL"`), fuzzy near-duplicate labels using difflib similarity scoring (e.g. `"Amend Booking"` vs `"Amend a Booking"`), and low-frequency categories that may be noise or data entry errors. The agent surfaces candidates with similarity scores and occurrence counts — the human decides whether to merge.
 
+Free semantic matching (rule-based, no network) adds pairs string similarity misses — initials (`UK` / `United Kingdom`), abbreviations (`Sr. Engineer` / `Senior Engineer`), British/American spelling, plurals, and synonyms you list in YAML — and dismisses look-alikes that differ in meaning (`AGT-021` / `AGT-031`, `Resolved` / `Unresolved`, `Austria` / `Australia`). Each pair carries a reason. On 38 held-out labelled pairs it decides 36 correctly with no false merges, against 19 for string similarity alone (`python ci/eval_semantic_dedup.py`).
+
 **8. Duplicate Rows**
 Finds rows recorded more than once, which every column-by-column check misses. It checks for three kinds of duplicate:
 

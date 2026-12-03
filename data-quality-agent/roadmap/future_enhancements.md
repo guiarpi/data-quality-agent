@@ -52,7 +52,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**P3.2**~~ | Superseded by F4 (free-cost plan) — Warehouse-native execution | 15–20 h | High | High | P1.1, P1.3 |
 | ~~**F1**~~ | ✅ **Done** (`6e057a8`) — Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium | Low | — |
 | **F5** | Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low | Low | — |
-| **F2** | Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
+| ~~**F2**~~ | ✅ **Done** (`6eea66c`) — Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
 | **F3** | Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
 | **F4** | DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
 
@@ -1053,6 +1053,8 @@ false in the CI config, so no run has called the API.
 
 ## F2 — Free semantic deduplication
 
+**Status:** ✅ Done — commit `6eea66c` on `feature/f2-free-semantic-dedup`.
+
 **Effort:** 4–6 h · **Impact:** High · **Risk:** Medium · **Prerequisite:** F1
 
 ### Goal
@@ -1076,6 +1078,41 @@ that differ, without an LLM.
 
 More true variant pairs found and fewer false merges than the 29/42 baseline,
 measured on held-out pairs, at no cost and with no network access.
+
+### Result
+
+`agent/tasks/semantic_match.py` judges each pair with ordered rules and gives a
+reason. Same: case/punctuation only, configured synonyms, a leading "the",
+British/American spelling, singular/plural, abbreviations, initials (an
+upper-case code against a label of two or more words), single-letter codes,
+one label extending another, a one-letter typo in a long word. Different:
+different numbers, opposite words, a meaning-changing prefix (un-, bi-, pre-),
+an added qualifier (Sr., Plus), look-alike words. Otherwise string similarity
+decides as before. `categorical_cleaning` adds new pairs as `match: semantic`,
+dismisses pairs judged different (listed in the report, capped at 10 rows, and
+all of them in the run record), and is unchanged with `semantic_matching: false`.
+
+Scores (`python ci/eval_semantic_dedup.py`):
+
+| Set | String similarity ≥ 0.85 | Semantic |
+|---|---|---|
+| Held-out, 38 pairs (written before the matcher) | 19/38 correct, 4 false merges | **36/38 correct, 0 false merges** |
+| Seen, P1.4's 42 pairs (optimistic) | 29/42 correct, 3 false merges | 42/42 correct, 0 false merges |
+
+The two held-out misses are California / CA (a two-letter code of one word is
+not guessed: it could as well be Ukraine / UK) and Germany / Deutschland (needs
+a synonym entry). Caveat: the same person wrote the held-out set and the rules.
+
+- CI plants `T1` = `Tier 1` (found only by semantic matching) and two
+  look-alikes that must be dismissed (`AGT-021` / `AGT-031`,
+  `Resolved` / `Unresolved`). On CI data 1,050 look-alike pairs are dismissed,
+  most of them IDs and months. Recall 53/53; the gate has 22 checks.
+- NYC 311: 9/9 tasks, categorical findings unchanged. A probe of 114,568 pairs
+  in columns with up to 400 distinct values gave 12 "same" verdicts, all real
+  variants.
+- 615 tests on pandas 2 and 3. 18 deliberate breaks of the matcher were all
+  caught by tests; with the digits rule disabled, recall (52/53) and the gate
+  (2 failures) both fail.
 
 ## F3 — Domain vocabulary for rule suggestion
 
