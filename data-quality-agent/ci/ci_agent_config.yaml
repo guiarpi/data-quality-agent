@@ -50,7 +50,6 @@ llm_dedup:
   # Off in CI: the project uses no paid services, and CI passes no API key.
   enabled: false
   model: "claude-haiku-4-5-20251001"
-  min_similarity: 0.70
   max_pairs_per_column: 5
   timeout: 15
 
