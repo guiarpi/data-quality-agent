@@ -1,0 +1,133 @@
+# Domain vocabulary for rule suggestion (backlog F3).
+#
+# Rules a careful reader knows from what a value IS, when the dictionary
+# definition doesn't state them: an hour of the day is 0-23, an NPS is 0-10,
+# an ISO currency code is three capital letters. Used by
+# python -m agent.suggest_rules as the source "vocabulary".
+#
+# Each term:
+#   name        shown as the evidence of a suggestion
+#   applies_to  number | text   (the dictionary data type of the column)
+#   column      regex on the column name, lower-cased with every run of
+#               non-alphanumeric characters turned into "_"
+#               ("Hour Of Day" -> "hour_of_day")
+#   definition  regex on the definition text (case-insensitive)
+#   unless      regex on either: if it matches, the term does not apply
+#   rule        the rule to suggest, without a column (range: min/max;
+#               enum: allowed; pattern: pattern)
+#   confidence  optional, default 0.6
+# A term needs column, definition or both; it applies when either matches.
+#
+# A term is used only when the definition text gave no rule of the same kind
+# for that column, and never when the definition says the value can be
+# negative ("change in", "difference", "offset", ...). The first matching term
+# wins, so more specific terms come first. Time positions (hour, month, ...)
+# are guarded against rates and durations ("per hour", "hours", "monthly").
+# Projects add their own terms under rule_suggestion.vocabulary in the agent
+# config; those are tried before these.
+
+terms:
+  # ── positions in time ──────────────────────────────────────────────────
+  - name: minute of the hour
+    applies_to: number
+    column: '(?:^|_)minute(?:_of_(?:the_)?hour)?$'
+    definition: '\bminute (?:of|past) the hour\b'
+    unless: '\bminutes\b|\bduration\b|\bper minute\b|per_minute'
+    rule: {type: range, min: 0, max: 59}
+
+  - name: hour of the day
+    applies_to: number
+    column: '(?:^|_)hour(?:_of_(?:the_)?day)?$|^hour_of_(?:the_)?day(?:_|$)'
+    definition: '\bhour of (?:the )?day\b'
+    unless: '\bhours\b|\bduration\b|\bwindow\b|\bbucket\b|\bhourly\b|\bper hour\b|per_hour'
+    rule: {type: range, min: 0, max: 23}
+
+  - name: day of the month
+    applies_to: number
+    column: '(?:^|_)day_of_(?:the_)?month$'
+    definition: '\bday of (?:the )?month\b'
+    unless: '\bdays\b'
+    rule: {type: range, min: 1, max: 31}
+
+  - name: month of the year
+    applies_to: number
+    column: '(?:^|_)month$|^month_of_(?:the_)?year$'
+    definition: '\bmonth of (?:the )?year\b|\bcalendar month\b'
+    unless: '\bmonths\b|\bday of (?:the )?month\b|yyyy|\bmonthly\b|\bper month\b|per_month'
+    rule: {type: range, min: 1, max: 12}
+
+  - name: quarter of the year
+    applies_to: number
+    column: '(?:^|_)(?:quarter|qtr)$'
+    definition: '\b(?:fiscal|calendar) quarter\b'
+    unless: '\bquarters\b|\bquarterly\b|\bper quarter\b|per_quarter'
+    rule: {type: range, min: 1, max: 4}
+
+  - name: day of the week
+    applies_to: text
+    column: '(?:^|_)(?:week_?day|day_of_(?:the_)?week|dow)$'
+    definition: '\bday of (?:the )?week\b|\bweekday\b'
+    unless: '\bweekend\b'
+    rule: {type: enum, allowed: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday],
+           case_insensitive: true}
+
+  # ── scores and shares ──────────────────────────────────────────────────
+  - name: Net Promoter Score
+    applies_to: number
+    column: '(?:^|_)nps(?:_score)?$'
+    definition: '\bnet promoter\b|\bnps\b|\blikelihood to recommend\b'
+    unless: '\bcategory\b|\bgroup\b|\bsegment\b'
+    rule: {type: range, min: 0, max: 10}
+
+  - name: NPS group
+    applies_to: text
+    column: '(?:^|_)nps_(?:category|group|segment)$'
+    definition: '\bnps (?:category|group|segment)\b'
+    rule: {type: enum, allowed: [promoter, passive, detractor], case_insensitive: true}
+
+  - name: probability
+    applies_to: number
+    column: '(?:^|_)(?:prob|probability)$'
+    definition: '\bprobability\b'
+    unless: '\bpercent|%'
+    rule: {type: range, min: 0, max: 1}
+
+  - name: percentage
+    applies_to: number
+    column: '(?:^|_)(?:pct|percent|percentage)$'
+    definition: '\bpercent(?:age)?\b|%'
+    unless: '\b(?:above|over|more than|greater than|exceeds?|exceeding) 100\b|\bcan exceed\b|\bgrowth\b|\bpoints?\b'
+    rule: {type: range, min: 0, max: 100}
+
+  # ── physical quantities ────────────────────────────────────────────────
+  - name: distance
+    applies_to: number
+    column: '(?:^|_)(?:distance|dist)(?:_|$)'
+    definition: '\bdistance\b'
+    rule: {type: range, min: 0}
+
+  # ── codes ──────────────────────────────────────────────────────────────
+  - name: ISO 4217 currency code
+    applies_to: text
+    column: '(?:^|_)(?:currency|currency_code|ccy)$'
+    definition: '\biso ?4217\b|\bcurrency code\b'
+    rule: {type: pattern, pattern: '^[A-Z]{3}$'}
+
+  - name: ISO 3166-1 alpha-3 country code
+    applies_to: text
+    column: '(?:^|_)(?:iso3|alpha3|country_iso3)$'
+    definition: '\balpha-?3\b'
+    rule: {type: pattern, pattern: '^[A-Z]{3}$'}
+
+  - name: ISO 3166-1 alpha-2 country code
+    applies_to: text
+    column: '(?:^|_)(?:iso2|alpha2|country_iso2)$'
+    definition: '\balpha-?2\b|\biso ?3166\b'
+    unless: '\balpha-?3\b'
+    rule: {type: pattern, pattern: '^[A-Z]{2}$'}
+
+  - name: UUID
+    applies_to: text
+    column: '(?:^|_)(?:uuid|guid)$'
+    definition: '\b(?:uuid|guid)\b'
+    rule: {type: pattern, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'}

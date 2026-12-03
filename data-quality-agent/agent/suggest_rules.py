@@ -8,15 +8,23 @@ Nothing is ever added to a config automatically.
     python -m agent.suggest_rules --config ... --llm        # also ask Claude
     python -m agent.suggest_rules --accepted outputs/suggestions/suggested_rules_<stamp>.yaml
 
-Two sources of suggestions:
+Three sources of suggestions:
 
   dictionary_text  deterministic extraction from the definition text: ranges
-                   ("(0–10)", "between 1 and 5"), closed value lists
+                   ("(0–10)", "between 1 and 5", "on a 5-point scale"), closed value lists
                    ("(email, chat, phone)", "one of a, b or c", "…: A, B or C"),
                    format tokens (YYYY-MM-DD, YYYY-MM, HH:MM), and a few
                    well-known kinds of value (counts and durations are
                    non-negative; latitude, longitude, ZIP code, email address).
                    Free, offline, always on.
+  vocabulary       rules a reader knows from what a value is, when the text
+                   doesn't state them (an hour of the day is 0-23, an NPS is
+                   0-10, an ISO currency code is three capital letters), from
+                   agent/rule_vocabulary.yaml plus the project's own terms
+                   under rule_suggestion.vocabulary. Free, offline, on unless
+                   rule_suggestion.use_shipped_vocabulary is false and the
+                   project lists no terms. Used only where the definition text
+                   gave no rule of the same kind.
   llm              Claude reads the dictionary rows and proposes rules with a
                    confidence. Opt-in (`rule_suggestion.use_llm` or --llm);
                    needs ANTHROPIC_API_KEY and the anthropic package. Every
@@ -76,6 +84,9 @@ _RANGE_PATTERNS: list[tuple[re.Pattern[str], float]] = [
     (re.compile(rf"\bbetween\s+({_NUM})\s+and\s+({_NUM})\b", re.I), 0.85),
     (re.compile(rf"\bfrom\s+({_NUM})\s+to\s+({_NUM})\b", re.I), 0.8),
 ]
+_WORD_NUMBERS = {"three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+# "on a five-point scale", "a 7-point scale": 1 to N.
+_SCALE = re.compile(r"\b(\d+|three|four|five|six|seven|eight|nine|ten)[- ]point (?:rating |likert )?scale\b", re.I)
 _AT_LEAST = re.compile(rf"\b(?:at least|minimum of|no less than)\s+({_NUM})\b", re.I)
 _AT_MOST = re.compile(rf"\b(?:at most|maximum of|no more than|up to)\s+({_NUM})\b", re.I)
 
@@ -93,7 +104,7 @@ _NON_NEGATIVE_NAME = re.compile(
     re.I,
 )
 # Words that say a quantity can be negative, which vetoes the min-0 guess.
-_SIGNED = re.compile(r"\b(?:negative|change in|difference|delta|offset|balance|net)\b", re.I)
+_SIGNED = re.compile(r"\b(?:negative|change in|difference|delta|offset|balance|net(?! promoter))\b", re.I)
 
 _FORMAT_TOKENS: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(r"\bYYYY-MM-DD\b"), r"^\d{4}-\d{2}-\d{2}$", "YYYY-MM-DD"),
@@ -171,6 +182,12 @@ def extract_from_definition(column: str, definition: str, data_type: str) -> lis
                     lo, hi, conf, evidence = a, b, c, m.group(0)
                 break
         if lo is None and hi is None:
+            m = _SCALE.search(text)
+            if m:
+                n = _WORD_NUMBERS.get(m.group(1).casefold()) or int(m.group(1))
+                if 2 <= n <= 100:
+                    lo, hi, conf, evidence = 1, n, 0.8, m.group(0)
+        if lo is None and hi is None:
             m_lo, m_hi = _AT_LEAST.search(text), _AT_MOST.search(text)
             if m_lo:
                 lo, conf, evidence = _number(m_lo.group(1)), 0.75, m_lo.group(0)
@@ -241,6 +258,113 @@ def extract_all(entries: dict[str, dict[str, str]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for column, entry in entries.items():
         out.extend(extract_from_definition(column, entry.get("definition", ""), entry.get("data_type", "")))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Domain vocabulary (backlog F3)
+# ---------------------------------------------------------------------------
+
+VOCABULARY_PATH = Path(__file__).with_name("rule_vocabulary.yaml")
+DEFAULT_VOCABULARY_CONFIDENCE = 0.6
+_VOCABULARY_KINDS = ("number", "text")
+
+
+class VocabularyError(ValueError):
+    """A vocabulary term that cannot be used: the message names the term."""
+
+
+def _column_key(column: str) -> str:
+    return re.sub(r"[^0-9a-z]+", "_", column.casefold()).strip("_")
+
+
+def _compile_term(entry: Any, where: str) -> dict[str, Any]:
+    if not isinstance(entry, dict):
+        raise VocabularyError(f"{where}: a term must be a mapping, got {entry!r}")
+    name = entry.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise VocabularyError(f"{where}: a term needs a name")
+    where = f"{where} {name!r}"
+    applies_to = entry.get("applies_to")
+    if applies_to not in _VOCABULARY_KINDS:
+        raise VocabularyError(f"{where}: applies_to must be one of {list(_VOCABULARY_KINDS)}, got {applies_to!r}")
+    compiled: dict[str, Any] = {"name": name.strip(), "applies_to": applies_to}
+    for key in ("column", "definition", "unless"):
+        value = entry.get(key)
+        if value is None:
+            compiled[key] = None
+            continue
+        if not isinstance(value, str) or not value:
+            raise VocabularyError(f"{where}: {key} must be a regex string")
+        try:
+            compiled[key] = re.compile(value, re.I)
+        except re.error as exc:
+            raise VocabularyError(f"{where}: {key} does not compile: {exc}") from exc
+    if compiled["column"] is None and compiled["definition"] is None:
+        raise VocabularyError(f"{where}: needs a column regex, a definition regex or both")
+    rule = entry.get("rule")
+    if not isinstance(rule, dict) or "column" in rule:
+        raise VocabularyError(f"{where}: rule must be a mapping without a column")
+    try:
+        task, clean = validate_rule(None, {**rule, "column": "_"})
+    except InvalidRule as exc:
+        raise VocabularyError(f"{where}: {exc}") from exc
+    if (task == "impossible_values") != (applies_to == "number"):
+        raise VocabularyError(f"{where}: a {clean['type']} rule does not apply to {applies_to} columns")
+    del clean["column"]
+    compiled["task"], compiled["rule"] = task, clean
+    confidence = entry.get("confidence", DEFAULT_VOCABULARY_CONFIDENCE)
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 < confidence <= 1:
+        raise VocabularyError(f"{where}: confidence must be a number above 0 and at most 1")
+    compiled["confidence"] = round(float(confidence), 2)
+    return compiled
+
+
+def load_vocabulary(cfg: dict[str, Any], path: Path = VOCABULARY_PATH) -> list[dict[str, Any]]:
+    """Compiled terms: the project's (rule_suggestion.vocabulary) first, then
+    the shipped file unless rule_suggestion.use_shipped_vocabulary is false.
+    Raises VocabularyError for a term that cannot be used."""
+    project = cfg.get("vocabulary") or []
+    if not isinstance(project, list):
+        raise VocabularyError("rule_suggestion.vocabulary must be a list of terms")
+    terms = [_compile_term(e, f"rule_suggestion.vocabulary[{i}]") for i, e in enumerate(project)]
+    if cfg.get("use_shipped_vocabulary", True):
+        shipped = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("terms") or []
+        terms += [_compile_term(e, f"{path.name}[{i}]") for i, e in enumerate(shipped)]
+    return terms
+
+
+def extract_vocabulary(
+    entries: dict[str, dict[str, str]],
+    terms: list[dict[str, Any]],
+    existing: Iterable[dict[str, Any]] = (),
+) -> list[dict[str, Any]]:
+    """Suggestions from the vocabulary, for columns where `existing` (the
+    definition-text suggestions) has no rule for the same task."""
+    covered = {(s["task"], s["rule"]["column"].casefold()) for s in existing}
+    out: list[dict[str, Any]] = []
+    for column, entry in entries.items():
+        kind = _classify_type(entry.get("data_type", ""))
+        if kind in ("boolean", "timestamp"):
+            continue
+        applies_to = "number" if kind == "integer" else "text"
+        definition = entry.get("definition", "") or ""
+        if _SIGNED.search(definition):
+            continue
+        key = _column_key(column)
+        for term in terms:
+            if term["applies_to"] != applies_to or (term["task"], column.casefold()) in covered:
+                continue
+            hit = ((term["column"] and term["column"].search(key))
+                   or (term["definition"] and term["definition"].search(definition)))
+            if not hit:
+                continue
+            if term["unless"] and (term["unless"].search(definition) or term["unless"].search(key)):
+                continue
+            out.append({"task": term["task"], "rule": {**term["rule"], "column": column},
+                        "confidence": term["confidence"], "sources": ["vocabulary"],
+                        "evidence": f"vocabulary: {term['name']} ({hit.group(0)!r})"})
+            covered.add((term["task"], column.casefold()))
     return out
 
 
@@ -633,6 +757,7 @@ def run_suggestions(
     entries = parse_markdown_dictionary(dict_path)
 
     suggestions = extract_all(entries)
+    suggestions += extract_vocabulary(entries, load_vocabulary(cfg), suggestions)
 
     use_llm = bool(cfg.get("use_llm", False)) if use_llm is None else use_llm
     llm_info: dict[str, Any] = {"used": False}
@@ -684,6 +809,7 @@ def run_suggestions(
             "dictionary_rows": len(entries),
             "suggested": len(suggestions),
             "from_dictionary_text": sum("dictionary_text" in s["sources"] for s in suggestions),
+            "from_vocabulary": sum("vocabulary" in s["sources"] for s in suggestions),
             "from_llm": sum("llm" in s["sources"] for s in suggestions),
             "from_both": sum(len(s["sources"]) > 1 for s in suggestions),
             "already_configured": len(covered),
@@ -753,8 +879,8 @@ def accepted_snippet(path: Path) -> tuple[str, int, list[str]]:
 def _print_summary(path: Path, document: dict[str, Any]) -> None:
     s = document["summary"]
     print(f"Read {s['dictionary_rows']} dictionary rows; {s['suggested']} rules suggested "
-          f"({s['from_dictionary_text']} from the definition text, {s['from_llm']} from the LLM, "
-          f"{s['from_both']} from both).")
+          f"({s['from_dictionary_text']} from the definition text, {s['from_vocabulary']} from the vocabulary, "
+          f"{s['from_llm']} from the LLM, {s['from_both']} from more than one).")
     llm = document["llm"]
     if llm.get("used"):
         print(f"LLM: {', '.join(llm['models_answered']) or 'no answer'}, {llm['requests']} request(s), "
@@ -815,8 +941,12 @@ def main(argv: list[str] | None = None) -> int:
     if not dd.get("dictionary_path") or not (base_dir / dd["dictionary_path"]).is_file():
         print(f"ERROR: data dictionary not found: {dd.get('dictionary_path')}", file=sys.stderr)
         return 2
-    path, document = run_suggestions(config, base_dir, use_llm=args.use_llm, do_dry_run=args.dry_run,
-                                     out_dir=args.out_dir, config_path=str(args.config))
+    try:
+        path, document = run_suggestions(config, base_dir, use_llm=args.use_llm, do_dry_run=args.dry_run,
+                                         out_dir=args.out_dir, config_path=str(args.config))
+    except VocabularyError as exc:
+        print(f"ERROR: vocabulary: {exc}", file=sys.stderr)
+        return 2
     _print_summary(path, document)
     return 0
 

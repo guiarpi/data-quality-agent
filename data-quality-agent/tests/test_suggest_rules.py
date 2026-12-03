@@ -528,7 +528,7 @@ def test_command_writes_a_reviewable_file(project):
     assert labels == ["nps_range", "wait_sec_non_negative", "channel_enum", "month_format"]
     assert all(s["accept"] is False for s in loaded["suggestions"])
     assert loaded["summary"] == {
-        "dictionary_rows": 7, "suggested": 4, "from_dictionary_text": 4, "from_llm": 0, "from_both": 0,
+        "dictionary_rows": 7, "suggested": 4, "from_dictionary_text": 4, "from_vocabulary": 0, "from_llm": 0, "from_both": 0,
         "already_configured": 1, "configured_differs_from_dictionary": 0, "below_min_confidence": 0,
         "would_flag_warnings": 4}
     assert loaded["already_configured"][0]["configured_label"] == "csat_range"
@@ -729,8 +729,8 @@ def test_eval_script_runs_offline(tmp_path, capsys):
     assert ev.main(["--fake", "--out-dir", str(tmp_path), "--config", "missing.yaml"]) == 0
     out = capsys.readouterr().out
     assert "answered by fake-no-rules" in out and "Merged" in out
-    saved = json.loads(next(tmp_path.glob("rule_eval_fake_*.json")).read_text())
-    assert saved["merged"]["all"] == saved["dictionary_text"]["all"]
+    saved = json.loads(next(tmp_path.glob("rule_eval_seen_fake_*.json")).read_text())
+    assert saved["merged"]["all"] == saved["with_vocabulary"]["all"]     # the fake LLM adds nothing
     assert ev.main(["--deterministic", "--out-dir", str(tmp_path)]) == 0
     assert "LLM:" not in capsys.readouterr().out
 

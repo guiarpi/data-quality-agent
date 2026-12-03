@@ -324,7 +324,9 @@ run writes the model that answered and the scores to `ci/outputs/llm_eval/`.
    ```
 
    It reads ranges ("(0–10)"), closed value lists ("(email, chat, phone)") and
-   formats ("YYYY-MM") from the definitions, tries each rule on a sample of
+   formats ("YYYY-MM") from the definitions, adds rules a reader knows from
+   what a value is (an hour of the day is 0–23, an NPS 0–10) from a free,
+   editable vocabulary (`rule_suggestion.vocabulary`), tries each rule on a sample of
    your CSV, and writes `suggested_rules_<timestamp>.yaml` showing what each
    rule would flag. Nothing is added to your config. Set `accept: true` on
    the rules you want, then print them as a snippet to paste under
@@ -337,9 +339,8 @@ run writes the model that answered and the scores to `ci/outputs/llm_eval/`.
    On the CI config from Step 3 it suggests 9 rules and lists 5 the config
    already has; 3 of the 9 are marked because they would flag a quarter or
    more of the values, since the synthetic data uses different labels from
-   the dictionary. `--llm` also asks Claude, which can add rules a careful
-   reader knows but the text doesn't state (an NPS is 0–10); it is paid and
-   needs the API key from Step 5. Add the rules the dictionary can't express (date
+   the dictionary. `--llm` also asks Claude; it is paid and needs the API key
+   from Step 5. Add the rules the dictionary can't express (date
    order, conditional nulls) by hand.
 5. Run it:
 
