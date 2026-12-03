@@ -42,6 +42,8 @@ rule_suggestion:
   min_confidence: 0.5         # suggestions below this are listed separately
   dry_run: true               # show what each rule would flag on the sample
   warn_violation_rate: 0.2    # mark rules that would flag 20% or more of values
+  use_shipped_vocabulary: true   # domain vocabulary: agent/rule_vocabulary.yaml
+  vocabulary: []                 # project terms, tried first (see config/agent_config.yaml)
   # Optional: also ask Claude (paid API; needs ANTHROPIC_API_KEY and
   # pip install anthropic). The --llm / --no-llm flags override this.
   use_llm: false

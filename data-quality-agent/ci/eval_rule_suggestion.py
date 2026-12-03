@@ -1,7 +1,8 @@
 """Measure rule suggestion against labelled dictionary rows (P3.1).
 
 From the data-quality-agent/ directory:
-    python ci/eval_rule_suggestion.py --deterministic   # definition-text extraction only: free, offline
+    python ci/eval_rule_suggestion.py --deterministic   # definition text and vocabulary: free, offline
+    python ci/eval_rule_suggestion.py --deterministic --set holdout   # F3's held-out rows
     python ci/eval_rule_suggestion.py --fake            # whole script with a fake LLM, no API calls
     ANTHROPIC_API_KEY=... python ci/eval_rule_suggestion.py   # with Claude: paid API
 
@@ -10,7 +11,13 @@ time (2 requests for the 46 rows at the default 40), and scores the merged
 suggestions exactly as `python -m agent.suggest_rules` would produce them
 (validated, merged, at or above min_confidence), plus the LLM's alone.
 
-Scores, against ci/rule_suggestion_eval_set.py:
+Two labelled sets (--set):
+  seen      ci/rule_suggestion_eval_set.py (P3.1): looked at while writing the
+            vocabulary, so its vocabulary score is optimistic. The default.
+  holdout   ci/rule_vocabulary_holdout_set.py (F3): written before the
+            vocabulary and never used to tune it.
+
+Scores:
   precision   suggested rules that match an expected rule / all suggested
   recall      expected rules that were suggested / all expected
   no-rule rows given a rule   rows that should get none but got one
@@ -37,6 +44,9 @@ import yaml  # noqa: E402
 from agent import suggest_rules  # noqa: E402
 from agent.tasks import llm_dedup  # noqa: E402
 from ci.rule_suggestion_eval_set import CASES  # noqa: E402
+from ci.rule_vocabulary_holdout_set import CASES as HOLDOUT  # noqa: E402
+
+SETS = {"seen": CASES, "holdout": HOLDOUT}
 
 OUT_DIR = Path("ci/outputs/rule_eval")
 
@@ -102,33 +112,38 @@ def totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "no_rule_rows_given_a_rule": sum(r["expected"] == 0 and r["suggested"] > 0 for r in rows)}
 
 
-def score(suggestions: list[dict[str, Any]]) -> dict[str, Any]:
+def score(suggestions: list[dict[str, Any]], cases: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    cases = CASES if cases is None else cases
     by_column: dict[str, list[dict[str, Any]]] = {}
     for s in suggestions:
         by_column.setdefault(s["rule"]["column"], []).append(s)
-    rows = [score_case(c, by_column.get(c["column"], [])) for c in CASES]
+    rows = [score_case(c, by_column.get(c["column"], [])) for c in cases]
     return {"all": totals(rows), "hard": totals([r for r in rows if r["hard"]]),
             "easy": totals([r for r in rows if not r["hard"]]), "cases": rows}
 
 
-def evaluate(cfg: dict[str, Any], client: Any | None) -> dict[str, Any]:
-    entries = {c["column"]: {"definition": c["definition"], "data_type": c["data_type"]} for c in CASES}
+def evaluate(cfg: dict[str, Any], client: Any | None, cases: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    cases = CASES if cases is None else cases
+    entries = {c["column"]: {"definition": c["definition"], "data_type": c["data_type"]} for c in cases}
     min_conf = float(cfg.get("min_confidence", suggest_rules.DEFAULT_MIN_CONFIDENCE))
 
     def kept(suggestions: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [s for s in suggest_rules.merge(suggestions) if s["confidence"] >= min_conf]
 
     text = suggest_rules.extract_all(entries)
+    vocab = suggest_rules.extract_vocabulary(entries, suggest_rules.load_vocabulary(cfg), text)
     result: dict[str, Any] = {
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "rows": len(cases),
         "min_confidence": min_conf,
-        "dictionary_text": score(kept(text)),
+        "dictionary_text": score(kept(text), cases),
+        "with_vocabulary": score(kept(text + vocab), cases),
     }
     if client is not None:
         llm, info = suggest_rules.suggest_with_llm(entries, cfg, client)
         result["llm_info"] = info
-        result["llm_only"] = score(kept(llm))
-        result["merged"] = score(kept(text + llm))
+        result["llm_only"] = score(kept(llm), cases)
+        result["merged"] = score(kept(text + vocab + llm), cases)
     return result
 
 
@@ -148,8 +163,10 @@ def print_summary(result: dict[str, Any]) -> None:
             for miss in row["missed"]:
                 print(f"    missed: {row['column']}: {' '.join(miss)}" + ("  (hard)" if row["hard"] else ""))
 
-    print(f"Rule suggestion eval — {len(CASES)} dictionary rows, min_confidence {result['min_confidence']}")
+    print(f"Rule suggestion eval ({result.get('set', 'seen')}) — {result['rows']} dictionary rows, "
+          f"min_confidence {result['min_confidence']}")
     block("Definition text (deterministic):", result["dictionary_text"])
+    block("Definition text + vocabulary (what suggest_rules writes without an LLM):", result["with_vocabulary"])
     if "llm_info" in result:
         info = result["llm_info"]
         print(f"LLM: requested {info['model_requested']}, answered by "
@@ -167,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--deterministic", action="store_true", help="definition-text extraction only")
     mode.add_argument("--fake", action="store_true", help="fake LLM that proposes nothing; no API calls")
+    p.add_argument("--set", dest="set_name", choices=sorted(SETS), default="seen",
+                   help="labelled rows to score against (default: %(default)s)")
     p.add_argument("--out-dir", type=Path, default=OUT_DIR)
     args = p.parse_args(argv)
 
@@ -190,15 +209,16 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         label = cfg["model"]
         per = int(cfg.get("rows_per_request", suggest_rules.DEFAULT_ROWS_PER_REQUEST))
-        print(f"Calling {label}: {-(-len(CASES) // per)} request(s) for {len(CASES)} rows.")
+        n = len(SETS[args.set_name])
+        print(f"Calling {label}: {-(-n // per)} request(s) for {n} rows.")
 
-    result = evaluate(cfg, client)
-    result["mode"] = label
+    result = evaluate(cfg, client, SETS[args.set_name])
+    result["mode"], result["set"] = label, args.set_name
     print_summary(result)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    out = args.out_dir / f"rule_eval_{label}_{stamp}.json"
+    out = args.out_dir / f"rule_eval_{args.set_name}_{label}_{stamp}.json"
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
     print(f"Wrote {out}")
     return 0
