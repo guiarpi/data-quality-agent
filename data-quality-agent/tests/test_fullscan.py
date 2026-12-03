@@ -315,7 +315,7 @@ def test_parquet_without_duckdb_is_a_clear_error(tmp_path, monkeypatch):
 def frame(tmp_path) -> FullFrame:
     csv = tmp_path / "f.csv"
     pd.DataFrame({"a": [1, 2, 3], "b": ["x", "y", "z"], "c": [1.5, None, 2.5]}).to_csv(csv, index=False)
-    return open_full(csv, {"execution": {"cache_columns": 2}})[0]
+    return open_full(csv, {"execution": {"cache_mb": 0}})[0]
 
 
 def test_full_frame_answers_what_the_checks_use(frame):
@@ -349,14 +349,24 @@ def test_full_frame_refuses_everything_else(frame):
         frame.reset_index(drop=False)
 
 
-def test_full_frame_caches_a_few_columns(frame):
-    frame["a"], frame["a"], frame["b"]
+def test_full_frame_cache_keeps_only_the_last_column_without_a_budget(frame):
+    frame["a"], frame["a"], frame["b"]           # a is kept until b arrives
     assert frame.loads == 2
-    frame["c"]                       # evicts a (cache of 2)
-    frame["b"]
+    frame["b"], frame["a"]
     assert frame.loads == 3
-    frame["a"]
-    assert frame.loads == 4
+
+
+def test_full_frame_cache_keeps_columns_within_the_budget(tmp_path):
+    csv = tmp_path / "f.csv"
+    pd.DataFrame({"a": range(1000), "b": range(1000), "c": range(1000)}).to_csv(csv, index=False)
+    roomy = open_full(csv, {"execution": {"cache_mb": 1}})[0]       # 3 x 8 KB fit
+    for _ in range(3):
+        roomy["a"], roomy["b"], roomy["c"]
+    assert roomy.loads == 3
+    tight = open_full(csv, {"execution": {"cache_mb": 0.01}})[0]    # ~10 KB: one column at a time
+    for _ in range(2):
+        tight["a"], tight["b"], tight["c"]
+    assert tight.loads == 6
 
 
 def test_empty_file(tmp_path):
@@ -387,8 +397,9 @@ def test_unreadable_file_is_a_full_scan_error(tmp_path):
 
 @pytest.mark.parametrize("cfg, message", [
     ({"backend": "spark"}, "execution.backend must be one of"),
-    ({"cache_columns": 0}, "cache_columns"),
-    ({"cache_columns": True}, "cache_columns"),
+    ({"cache_mb": -1}, "cache_mb"),
+    ({"cache_mb": True}, "cache_mb"),
+    ({"cache_mb": "lots"}, "cache_mb"),
 ])
 def test_bad_execution_config(cfg, message):
     with pytest.raises(FullScanError, match=message):

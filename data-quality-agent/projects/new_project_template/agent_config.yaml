@@ -232,7 +232,7 @@ execution:
   backend: pandas
   memory_limit: null      # e.g. "4GB"; DuckDB spills to temp_directory beyond it
   temp_directory: null    # where the temporary database goes (default: system temp)
-  cache_columns: 4        # complete columns kept in memory between uses
+  cache_mb: 512           # complete columns kept in memory between checks
 
 # Sampling — which rows the tasks analyse (data_dictionary.sample_rows sets how many).
 #   random      (default) uniform random sample; reproducible with `seed`; read in

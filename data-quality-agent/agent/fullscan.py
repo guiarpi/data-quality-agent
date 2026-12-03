@@ -19,6 +19,9 @@ How it works:
      on a sample that held every row.
   3. Memory is bounded by the columns one check needs at a time (one column
      for most checks, the key columns for a key rule), not by the file.
+     Loaded columns stay cached up to `execution.cache_mb` (default 512 MB),
+     so a file that fits is read once per column; beyond it the least
+     recently used columns are dropped and read again when needed.
      Duplicate rows are found column by column too (agent/tasks/duplicate_rows.py).
 
 Data types and dictionary checks also run on the full columns. Nothing
@@ -46,13 +49,12 @@ class FullScanError(ValueError):
 
 
 def execution_config(config: dict[str, Any]) -> dict[str, Any]:
-    cfg = {"backend": "pandas", "memory_limit": None, "temp_directory": None, "cache_columns": 4,
+    cfg = {"backend": "pandas", "memory_limit": None, "temp_directory": None, "cache_mb": 512,
            **(config.get("execution") or {})}
     if cfg["backend"] not in BACKENDS:
         raise FullScanError(f"execution.backend must be one of {BACKENDS}, got {cfg['backend']!r}")
-    if not isinstance(cfg["cache_columns"], int) or isinstance(cfg["cache_columns"], bool) \
-            or cfg["cache_columns"] < 1:
-        raise FullScanError("execution.cache_columns must be a whole number of at least 1")
+    if isinstance(cfg["cache_mb"], bool) or not isinstance(cfg["cache_mb"], (int, float)) or cfg["cache_mb"] < 0:
+        raise FullScanError("execution.cache_mb must be a number of megabytes, 0 or more")
     return cfg
 
 
@@ -210,6 +212,8 @@ class FullFrame:
         self._source = source
         self._columns = list(source.columns if columns is None else columns)
         self._cache: OrderedDict[str, pd.Series] = OrderedDict() if cache is None else cache
+        self._budget = float(source.cfg["cache_mb"]) * 1024 * 1024
+        self._sizes: dict[str, int] = {}
         self.loads = 0
 
     @property
@@ -250,7 +254,9 @@ class FullFrame:
         series = self._source.typed([name])[name]
         self.loads += 1
         self._cache[name] = series
-        while len(self._cache) > self._source.cfg["cache_columns"]:
+        self._sizes[name] = int(series.memory_usage(index=False, deep=True))
+        # Least recently used first; the column just loaded always stays.
+        while len(self._cache) > 1 and sum(self._sizes[c] for c in self._cache) > self._budget:
             self._cache.popitem(last=False)
         return series
 
@@ -271,7 +277,9 @@ class FullFrame:
         missing = [c for c in columns if c not in self._columns]
         if missing:
             raise KeyError(missing)
-        return FullFrame(self._source, columns, self._cache)
+        view = FullFrame(self._source, columns, self._cache)
+        view._sizes = self._sizes
+        return view
 
     def take(self, positions: list[int]) -> pd.DataFrame:
         """Rows at `positions` (file order positions), every column, typed as
