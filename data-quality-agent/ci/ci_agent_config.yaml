@@ -127,6 +127,8 @@ categorical_cleaning:
   knowledge_base_path: "ci/knowledge/learnings.json"
   max_cardinality: 50
   similarity_threshold: 0.85
+  semantic_matching: true     # free: initials, abbreviations, spelling; dismisses look-alikes
+  synonyms: []                # e.g. [[Germany, Deutschland, DE]]
   low_frequency_threshold: 0.01
   columns_include: []
   columns_exclude:

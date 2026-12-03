@@ -247,6 +247,13 @@ _plant(task="duplicate_rows", column="(all columns)", defect="near_duplicates",
        expected={"label": "near", "min_count": 1},
        note="Row 138 repeats row 137 under its own IDs with CHANNEL in upper case")
 
+# categorical_cleaning, semantic matching (F2) — rows 140–144. "T1" is the
+# initials of "Tier 1": string similarity misses the pair, the matcher finds it.
+_plant(task="categorical_cleaning", column="AGENT_TEAM", defect="semantic_pair",
+       rows=[140, 141, 142, 143, 144], value="T1",
+       expected={"pair": ["Tier 1", "T1"]},
+       note="Initials of an existing team name")
+
 # missing_values — an always-null column that the dictionary defines, so it
 # adds no "missing definition" finding of its own.
 df["AGENT_SITE"] = None
@@ -273,6 +280,12 @@ _plant(task="categorical_cleaning", column="DISPOSITION", defect="case_variants"
        expected={"variants": ["Cancel", "cancel"]})
 _plant(task="categorical_cleaning", column="DISPOSITION", defect="fuzzy_pair",
        expected={"pair": ["Amend Booking", "Amend a Booking"]})
+# Look-alikes in the base data that string similarity pairs but that mean
+# different things; the semantic matcher (F2) must dismiss them.
+_plant(task="categorical_cleaning", column="DISPOSITION", defect="dismissed_pair",
+       expected={"pair": ["Resolved", "Unresolved"]})
+_plant(task="categorical_cleaning", column="PREVIOUS_AGENT_ID", defect="dismissed_pair",
+       expected={"pair": ["AGT-021", "AGT-031"]})
 # The rare planted values above also fall below the 1% low-frequency cutoff.
 _plant(task="categorical_cleaning", column="CHANNEL", defect="low_frequency",
        expected={"value": "sms"})

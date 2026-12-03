@@ -29,7 +29,7 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 
 ```bash
 pip install -r requirements-dev.txt                            # runtime + pytest + mutmut
-python -m pytest                                               # 553 tests, a few seconds
+python -m pytest                                               # 615 tests, a few seconds
 HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 9 tasks
@@ -40,6 +40,7 @@ python -m mutmut run && python ci/mutation_score.py            # mutation score,
 python ci/eval_llm_dedup.py --fake                             # LLM eval offline; never run it without --fake (paid API)
 python -m agent.suggest_rules --config ci/ci_agent_config.yaml # rule suggestions from the dictionary (never --llm: paid API)
 python ci/eval_rule_suggestion.py --deterministic             # rule-suggestion eval offline (--fake too); never without one (paid API)
+python ci/eval_semantic_dedup.py                               # free semantic dedup vs string similarity (held-out and seen pairs)
 ```
 
 A healthy run: all tests pass, 9/9 tasks complete, zero warnings with
