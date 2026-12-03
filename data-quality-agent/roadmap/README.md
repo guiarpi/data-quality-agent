@@ -64,7 +64,7 @@ expected outcome in [`future_enhancements.md`](future_enhancements.md).
 | ~~P2.4~~ | ✅ Done (`c4479f6`) — Referential integrity across files | 6–8 h | High |
 | ~~P3.1~~ | ✅ Done (`282ddcb`) — Rule suggestion from the data dictionary | 4–6 h | Medium |
 | ~~P3.2~~ | Superseded by F4 — Warehouse-native execution | 15–20 h | High |
-| F1 | Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium |
+| ~~F1~~ | ✅ Done (`6e057a8`) — Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium |
 | F5 | Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low |
 | F2 | Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High |
 | F3 | Domain vocabulary for rule suggestion | 2–3 h | Medium |

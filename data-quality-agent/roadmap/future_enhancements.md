@@ -50,7 +50,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**P2.4**~~ | ✅ **Done** (`c4479f6`) — Referential integrity across files | 6–8 h | High | Medium | P1.1 |
 | ~~**P3.1**~~ | ✅ **Done** (`282ddcb`) — Rule suggestion from the data dictionary | 4–6 h | Medium | Medium | P1.4 |
 | ~~**P3.2**~~ | Superseded by F4 (free-cost plan) — Warehouse-native execution | 15–20 h | High | High | P1.1, P1.3 |
-| **F1** | Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium | Low | — |
+| ~~**F1**~~ | ✅ **Done** (`6e057a8`) — Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium | Low | — |
 | **F5** | Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low | Low | — |
 | **F2** | Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
 | **F3** | Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
@@ -1023,6 +1023,10 @@ while building them, which flatters the score. Before writing the code, each
 item adds fresh held-out cases, and the held-out score is the one reported.
 
 ## F1 — Free-only: retire paid-API work
+
+**Status:** ✅ Done — commit `6e057a8` on `feature/f1-free-only`. CI was checked
+first: no `ANTHROPIC_API_KEY` secret was ever set and `llm_dedup.enabled` is
+false in the CI config, so no run has called the API.
 
 **Effort:** 1 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** —
 
