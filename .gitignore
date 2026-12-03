@@ -31,3 +31,8 @@ data-quality-agent/mutation_*.txt
 # Generated agent reports (Markdown, HTML dashboard, JSON run record)
 data-quality-agent/outputs/reports/*
 !data-quality-agent/outputs/reports/.gitkeep
+
+# Rule suggestions (python -m agent.suggest_rules) — reviewed locally, not committed
+data-quality-agent/outputs/suggestions/
+data-quality-agent/projects/*/outputs/suggestions/
+examples/nyc311/suggestions/

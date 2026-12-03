@@ -8,3 +8,5 @@ reports/*.json
 !reports/.gitkeep
 knowledge/learnings.json
 llm_eval/
+suggestions/
+rule_eval/

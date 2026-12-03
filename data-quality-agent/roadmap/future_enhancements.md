@@ -1,6 +1,6 @@
 # Future Enhancements
 
-**Status:** P0, P1 and P2 tiers done. P3 is backlog.
+**Status:** P0, P1 and P2 tiers done, and P3.1. P3.2 is backlog.
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -36,13 +36,13 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**P0.3**~~ | ✅ **Done** (`e0751c2`) — Representative sampling | 3–4 h | High | Low | — |
 | ~~**P1.1**~~ | ✅ **Done** (`6d84df9`) — Core test suite: unit, clean-data precision, property-based | 6–8 h | High | Low | P0.1 |
 | ~~**P1.2**~~ | ✅ **Done** (`62a085c`) — Learning-loop tests and file-based review | 4–6 h | High | Medium | — |
-| **P1.3** | Mutation testing in CI | 2–3 h | Medium | Low | P0.1, P1.1 |
-| **P1.4** | LLM component: injectable client, contract tests, eval set | 3–4 h | Medium | Low | — |
-| **P2.1** | Machine-readable (JSON) report output | 2–3 h | Medium | Low | — |
-| **P2.2** | Trend tracking across runs | 5–7 h | High | Medium | P2.1 |
-| **P2.3** | Duplicate row detection | 3–4 h | Medium | Low | P1.1 |
-| **P2.4** | Referential integrity across files | 6–8 h | High | Medium | P1.1 |
-| **P3.1** | LLM rule suggestion from the data dictionary | 4–6 h | Medium | Medium | P1.4 |
+| ~~**P1.3**~~ | ✅ **Done** (`1acd3b1`) — Mutation testing in CI | 2–3 h | Medium | Low | P0.1, P1.1 |
+| ~~**P1.4**~~ | ✅ **Done** (`f93d4d6`) — LLM component: injectable client, contract tests, eval set | 3–4 h | Medium | Low | — |
+| ~~**P2.1**~~ | ✅ **Done** (`9e7ee3d`) — Machine-readable (JSON) report output | 2–3 h | Medium | Low | — |
+| ~~**P2.2**~~ | ✅ **Done** (`4141406`) — Trend tracking across runs | 5–7 h | High | Medium | P2.1 |
+| ~~**P2.3**~~ | ✅ **Done** (`6353880`) — Duplicate row detection | 3–4 h | Medium | Low | P1.1 |
+| ~~**P2.4**~~ | ✅ **Done** (`c4479f6`) — Referential integrity across files | 6–8 h | High | Medium | P1.1 |
+| ~~**P3.1**~~ | ✅ **Done** (`282ddcb`) — Rule suggestion from the data dictionary | 4–6 h | Medium | Medium | P1.4 |
 | **P3.2** | Warehouse-native execution | 15–20 h | High | High | P1.1, P1.3 |
 
 | Tier | Total effort |
@@ -849,6 +849,8 @@ schema.
 
 ## P3.1 — LLM rule suggestion from the data dictionary
 
+**Status:** ✅ Done — commit `282ddcb` on `feature/p3-1-rule-suggestion`.
+
 **Effort:** 4–6 h · **Impact:** Medium · **Risk:** Medium · **Prerequisite:** P1.4
 
 ### Goal
@@ -878,6 +880,69 @@ onboarding a dataset.
 Onboarding becomes: write the dictionary, run the suggester, review and accept.
 Rules are never applied without approval, in line with the surface-don't-auto-fix
 principle.
+
+### Result
+
+- **`python -m agent.suggest_rules --config …`** reads the dictionary and proposes
+  `impossible_values` range rules and `invalid_entries` enum and pattern rules.
+  Suggestions come from two sources:
+  - **the definition text** (deterministic, free, always on):
+    - ranges: "(0–10)", "between 1 and 5", "from 0 to 100", "at least / at most"
+    - closed value lists: "(email, chat, phone)", "one of a, b or c", "…: A, B or C"
+      (example lists such as "e.g.", "such as" and "etc." are ignored)
+    - format tokens: YYYY-MM-DD, YYYY-MM, HH:MM
+    - well-known kinds of value: counts and durations are non-negative
+      (unless the text says the value can be negative), and latitude,
+      longitude, ZIP code and email address have standard formats or bounds
+  - **Claude** (opt-in: `rule_suggestion.use_llm` or `--llm`), through the
+    same injectable client as P1.4. Every proposal is validated: known rule
+    type, a column that is in the dictionary, `min` ≤ `max`, a regex that
+    compiles, and no rules for Boolean or Timestamp columns. A failed request
+    or a rejected proposal is recorded in the file, and the command carries on.
+  Each suggestion has a confidence, its sources, the words it was read from
+  and the full definition. Identical rules from both sources are merged.
+- **Dry run:** each rule is evaluated on the sample with the tasks' own rule
+  evaluators, and the file shows how many values it would flag, with
+  examples. A rule that would flag 20% or more (`warn_violation_rate`) is
+  marked: the rule, the dictionary or the data is wrong.
+- **Never merged automatically.** The output is
+  `suggested_rules_<stamp>.yaml`, with `accept: false` on every rule.
+  `--accepted <file>` validates the accepted rules again (a reviewer may have
+  edited them) and prints them as a snippet to paste into the config. Rules
+  the config already checks are listed separately, noting where the
+  configured rule checks something different from the dictionary.
+- **On the project's dictionaries** (no LLM):
+  - the main config's 13 range, enum and pattern rules are all suggested, and
+    all 13 match the configured rules exactly. One more rule is suggested
+    that the config lacks (`HOURS_BETWEEN_CONTACTS` ≥ 0).
+  - NYC 311 with its rules removed: 4 suggestions in 2 s, on the columns of 4
+    of the 5 hand-written rules. The borough list is not in the dictionary
+    text. Latitude and longitude get world bounds; the hand-written rules
+    use a tighter box around New York, which only a person (or the LLM) can
+    supply. None of the 4 flags anything on the 50,000-row sample.
+  - CI data with its rules removed: 14 suggestions. The dry run shows the
+    NPS, CSAT, channel and month rules catching the planted defects (2, 2,
+    3, 1), and marks 3 enum rules that would flag 24.9% to 100% of rows: the
+    synthetic data uses different values from the dictionary.
+- **Eval:** `ci/eval_rule_suggestion.py` scores suggestions against 46
+  labelled dictionary rows (`ci/rule_suggestion_eval_set.py`; 13 of them
+  should get no rule, and 6 are hard because the rule needs domain knowledge).
+  From the definition text alone: precision 100% (27/27), recall 100% on the
+  27 easy rules and 0 of 6 hard ones, and no rule on any of the 13 no-rule
+  rows. These numbers are optimistic, because the eval set was written
+  alongside the extractor; the project dictionaries above are the fairer
+  test. A test keeps them as a floor.
+- **Bugs found by the eval and tests before commit:** "(HH:MM, 24-hour clock)"
+  was read as a list of allowed values; "such as: billing, reporting" was read
+  as a closed list.
+- **Verification:** `tests/test_suggest_rules.py` has 122 tests (suite
+  431 → 553, passing on pandas 2.2.3 and 3.1.2); 17 deliberate breaks of
+  `suggest_rules.py` each failed the suite; the CI sequence is unchanged
+  (9/9 tasks, 0 warnings, recall 50/50, gate 20/20).
+- **Not yet measured:** the LLM's suggestions. Like P1.4's eval, the live run
+  (`python ci/eval_rule_suggestion.py`, 2 requests) waits for an API key.
+- `agent/suggest_rules.py` is outside mutmut's `source_paths`, so the nightly
+  mutation score does not cover it.
 
 ---
 

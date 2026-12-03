@@ -40,11 +40,12 @@ data quality lifecycle:
 | --- | --- | --- |
 | HTML dashboard | `agent/report/html_report.py` | Single self-contained file: KPI cards, sidebar nav, styled tables |
 | LLM semantic deduplication | `agent/tasks/llm_dedup.py` | claude-haiku-4-5 assesses fuzzy pairs; opt-in via config + API key |
+| Rule suggestion | `agent/suggest_rules.py` | `python -m agent.suggest_rules` proposes range, enum and pattern rules from the dictionary, dry-runs them, writes them for review |
 | CI/CD | `.github/workflows/data_quality.yml` | GitHub Actions: synthetic data → all tasks → quality gate → artifacts |
 
 ## Future enhancements
 
-The P0, P1 and P2 tiers are done; the rest is backlog. Each item is scoped with subtasks, effort, impact and
+The P0, P1 and P2 tiers and P3.1 are done; P3.2 is backlog. Each item is scoped with subtasks, effort, impact and
 expected outcome in [`future_enhancements.md`](future_enhancements.md).
 
 | ID | Enhancement | Effort | Impact |
@@ -60,7 +61,7 @@ expected outcome in [`future_enhancements.md`](future_enhancements.md).
 | ~~P2.2~~ | ✅ Done (`4141406`) — Trend tracking across runs | 5–7 h | High |
 | ~~P2.3~~ | ✅ Done (`6353880`) — Duplicate row detection | 3–4 h | Medium |
 | ~~P2.4~~ | ✅ Done (`c4479f6`) — Referential integrity across files | 6–8 h | High |
-| P3.1 | LLM rule suggestion from dictionary | 4–6 h | Medium |
+| ~~P3.1~~ | ✅ Done (`282ddcb`) — Rule suggestion from the data dictionary | 4–6 h | Medium |
 | P3.2 | Warehouse-native execution | 15–20 h | High |
 
 **P0 items are correctness fixes:** a review showed the agent can currently be
