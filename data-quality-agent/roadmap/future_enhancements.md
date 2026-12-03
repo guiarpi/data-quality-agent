@@ -53,7 +53,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**F1**~~ | ✅ **Done** (`6e057a8`) — Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium | Low | — |
 | ~~**F5**~~ | ✅ **Done** (`84eafcb`) — Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low | Low | — |
 | ~~**F2**~~ | ✅ **Done** (`6eea66c`) — Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
-| **F3** | Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
+| ~~**F3**~~ | ✅ **Done** (`c1f32cf`) — Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
 | **F4** | DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
 
 | Tier | Total effort |
@@ -1132,6 +1132,8 @@ a synonym entry). Caveat: the same person wrote the held-out set and the rules.
 
 ## F3 — Domain vocabulary for rule suggestion
 
+**Status:** ✅ Done — commit `c1f32cf` on `feature/f3-domain-vocabulary`.
+
 **Effort:** 2–3 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** F1
 
 ### Goal
@@ -1153,6 +1155,49 @@ editable vocabulary instead of an LLM.
 
 The hard eval rows are suggested without an LLM, and the held-out rows show no
 rise in wrong rules.
+
+### Result
+
+`agent/rule_vocabulary.yaml` ships 15 terms: minute, hour, day of month,
+month, quarter, weekday, NPS, NPS group, probability, percentage, distance,
+ISO 4217 currency, ISO 3166 alpha-3 and alpha-2 country codes, UUID. Each
+term has a column-name regex, a definition regex, an `unless` guard and a
+rule. Projects add terms under `rule_suggestion.vocabulary` (tried first);
+`use_shipped_vocabulary: false` turns the shipped file off. A term applies
+only where the definition text gave no rule of the same kind and never when
+the text says the value can be negative. A malformed term stops the command
+with the term named. Suggestions carry `sources: [vocabulary]` and
+confidence 0.6. Two text-extractor fixes came with it: "on a five-point
+scale" is read as 1–5, and "Net Promoter" no longer counts as a signed
+quantity ("net").
+
+Scores (`python ci/eval_rule_suggestion.py --deterministic --set holdout|seen`),
+without an LLM:
+
+| Set | Definition text alone | Text + vocabulary |
+|---|---|---|
+| Held-out, 33 rows (written before the vocabulary) | 7/24 expected rules, 1 wrong | **22/24, 1 wrong** (the same one) |
+| Seen, P3.1's 46 rows (optimistic) | 27/33, 0 wrong | 32/33, 0 wrong |
+
+- Hard rows: held-out 17/18 found (text alone 2/18); seen 5/6 (text alone
+  0/6). The seen miss is `priority` ("1 (highest) to 4 (lowest)"), which no
+  term covers.
+- Held-out misses: `hours_worked` and `percent_of_target` (both min 0). The
+  one wrong rule is `day_of_week_num ≥ 0`, from the existing name guess, not
+  the vocabulary. No held-out trap row (hours worked, months since signup, a
+  percentage above 100, a change in NPS, a timezone offset) got a vocabulary
+  rule.
+- Caveat: one person wrote the held-out rows and then the vocabulary, knowing
+  the rows' domains; the held-out score is less independent than its name
+  suggests.
+- The main, CI and NYC 311 dictionaries get the same suggestions as before
+  (none of their columns is a vocabulary term).
+- 22 deliberate breaks, all caught by tests. One of them (removing the hour
+  term's duration guard) was first missed; writing the test for it exposed a
+  real false positive (`charge_per_hour` → 0–23, `revenue_per_month` → 1–12),
+  fixed with "per …" and "hourly/monthly/quarterly" guards on the time terms.
+- 674 tests on pandas 2 and 3; CI: 9/9 tasks, 0 warnings, recall 53/53, gate
+  passes.
 
 ## F4 — DuckDB execution: full-file checks on CSV and Parquet
 

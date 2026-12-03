@@ -14,8 +14,10 @@ Expected rule shapes:
 
 `hard` marks rules that need domain knowledge rather than reading: the range
 is not written in the definition (an NPS is 0-10, a month is 1-12), or the
-list is phrased loosely. The deterministic extractor is not expected to get
-these; they show what an LLM adds.
+list is phrased loosely. The definition-text extractor is not expected to
+get these; the domain vocabulary (F3) and an LLM may. The vocabulary was
+written after reading these rows, so its score here is optimistic; F3's
+held-out rows are in ci/rule_vocabulary_holdout_set.py.
 
 Used by ci/eval_rule_suggestion.py. Changing a label changes every score
 measured against it.

@@ -67,7 +67,7 @@ expected outcome in [`future_enhancements.md`](future_enhancements.md).
 | ~~F1~~ | ✅ Done (`6e057a8`) — Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium |
 | ~~F5~~ | ✅ Done (`84eafcb`) — Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low |
 | ~~F2~~ | ✅ Done (`6eea66c`) — Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High |
-| F3 | Domain vocabulary for rule suggestion | 2–3 h | Medium |
+| ~~F3~~ | ✅ Done (`c1f32cf`) — Domain vocabulary for rule suggestion | 2–3 h | Medium |
 | F4 | DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High |
 
 **P0 items are correctness fixes:** a review showed the agent can currently be
