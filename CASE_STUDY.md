@@ -144,6 +144,66 @@ picking a statistical assumption.
 
 ---
 
+## Every row against a sample (DuckDB backend)
+
+With `--backend duckdb` the agent counts every row of the file instead of a
+sample (backlog F4). To see what that changes, a larger file was downloaded:
+500,408 rows from 178 six-hour windows over the same year
+(`download_sample.py --start 2025-12-01 --end 2026-12-01 --window-minutes 360
+--target-rows 500000 --seed 42`, 413 MB). The same configuration was run
+twice on it: the default backend, which reads a random 50,000-row sample
+(seed 42), and DuckDB, which reads all 500,408 rows.
+
+| | Sample (50,000 rows) | Full file (500,408 rows) |
+|---|---|---|
+| `created_before_closed` | 15 (0.03%) | 183 (0.04%) |
+| `created_before_resolution_update` | 942 (1.91%) | 9,286 (1.88%) |
+| Columns with placeholders | 11 | 17 |
+| `zip_format` violations | 0 | 2 (`N/A`, `n/a`) |
+| `longitude` outliers (IQR) | 1,946 (3.98%) | 18,219 (3.72%) |
+| `incident_zip` outliers | 2 | none (column read as text) |
+| Exact duplicate rows | 2 | 213 |
+| Resubmitted within 60 s | 167 (0.33%) | 13,514 (2.70%) |
+| Categorical columns analysed | 15 | 10 |
+| Case variants / fuzzy pairs | 1 / 2 | 0 / 0 |
+
+Dictionary, null-rate and referential checks agree; null rates move by at most
+about 0.3 points (`descriptor_2`: 50.5% → 50.8%).
+
+**Rates are what a sample gets right.** Date-order violations, placeholder
+rates and outlier rates are within a few tenths of a point. A 10% sample is a
+good estimate of anything that is a share of rows.
+
+**Pairs are what it gets wrong.** A duplicate is only visible when both rows
+are drawn; at a 10% sample that is about 1% of pairs. The sample found 2 exact
+duplicate rows and 167 resubmissions; the full file has 213 and 13,514 —
+resubmissions are 2.7% of all requests, not 0.3%. Any check that compares rows
+with each other needs every row.
+
+**Rare values appear.** Six more columns contain a placeholder somewhere, and
+two cells (`N/A`, `n/a`) break the ZIP pattern. Those two cells also make
+`incident_zip` a text column, so the numeric outlier check no longer runs on
+it — a full scan can stop a check that a sample ran.
+
+**Limits tuned on a sample do not carry over.** Five columns pass the
+categorical limit (`max_cardinality: 60`) in the sample but not in the full
+file — `city` has 71 distinct values, `bridge_highway_direction` 150 — so they
+are skipped, and with them the `BRONX`/`Bronx` case variant and both fuzzy
+pairs the sample found. Raise cardinality limits when switching to a full
+scan.
+
+**Cost.** On the 50,099-row file both backends give identical findings and
+take about the same time (14.1 s sample, 14.6 s DuckDB). On 500,408 rows the
+sample run took 15.2 s and 626 MB peak memory; the full scan took 299 s and
+1,114 MB, most of it in the duplicate-row check (151 s), which works a column
+at a time to keep memory bounded. Much of that time is columns read again
+after leaving the default 512 MB column cache: with `execution.cache_mb: 4096`
+every column was read once and the checks took 141 s instead of 296 s, at
+about 1 GB peak memory. Use the sample for routine runs and the full scan when
+counts must be exact or pairs matter.
+
+---
+
 ## Engineering learnings
 
 ### A sample of the newest rows is not a sample

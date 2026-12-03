@@ -29,10 +29,12 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 
 ```bash
 pip install -r requirements-dev.txt                            # runtime + pytest + mutmut
-python -m pytest                                               # 674 tests, a few seconds
+python -m pytest                                               # 738 tests, a few seconds
 HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 9 tasks
+python -m agent.runner --config ci/ci_agent_config.yaml --backend duckdb  # same, every row via DuckDB
+python ci/compare_backends.py                                  # both backends found exactly the same
 python ci/check_recall.py                                      # every planted defect in the run record
 python ci/quality_gate.py                                      # CI thresholds (min and max), from the JSON
 python -m agent.runner --config ../examples/nyc311/agent_config.yaml   # real data (needs nyc311.csv)
@@ -45,8 +47,8 @@ python ci/eval_semantic_dedup.py                               # free semantic d
 ```
 
 A healthy run: all tests pass, 9/9 tasks complete, zero warnings with
-`python -W always`, the recall check and quality gate both exit 0, and an HTML
-dashboard is written.
+`python -W always`, the recall check and quality gate both exit 0 (after each
+backend), `ci/compare_backends.py` exits 0, and an HTML dashboard is written.
 
 ## Architecture
 
@@ -54,7 +56,12 @@ dashboard is written.
   `RunContext` carries `base_dir`, `config`, `sample_df` (the primary CSV),
   `sampling`, and `frames` (samples of the other CSVs under `datasets:`, used by
   referential_integrity). A check that needs every row of some columns, not a
-  sample, uses `agent.sampling.load_columns`. `TaskResult` carries
+  sample, uses `agent.sampling.load_columns`. With `execution.backend: duckdb`
+  (`agent/fullscan.py`), `sample_df` and `frames` are `FullFrame`s: every row,
+  loaded a column at a time. A check may use only `df.columns`, `len(df)`,
+  `df[col]` and `df[[cols]]` on them (anything else raises); `duplicate_rows`
+  uses `FullFrame.select`/`take`. `tests/test_fullscan.py` runs every task
+  under both backends and requires identical findings. `TaskResult` carries
   `ok`, `message`, `findings`, `report_path`, `raw_findings`.
 - New checks: add one class and one entry in `TASK_FACTORIES` in `runner.py`, then
   the parts that read its findings by task name: issue types in `MEASURES` /
@@ -87,7 +94,9 @@ dashboard is written.
 
 - `pd.to_datetime` must always use `errors="coerce", format="mixed", utc=True`.
   Without `utc=True`, mixed UTC offsets give object dtype and `.dt` crashes.
-- Read CSVs only through `agent.sampling.load_sample`. Plain `pd.read_csv`
+- Read data only through `agent.sampling.load_sample` (or `agent.fullscan.load_data`,
+  which picks the backend); never `pd.read_parquet`: Parquet is read as text via DuckDB.
+  For CSVs, a plain `pd.read_csv`
   reads the first rows (skewed for sorted files) and turns `N/A`, `NULL`,
   `None` into NaN, hiding placeholders. Tasks use `ctx.sample_df`.
 - `is_numeric_dtype` is true for booleans: check `is_bool_dtype` first.
