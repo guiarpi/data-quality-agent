@@ -52,7 +52,6 @@ rule_suggestion:
 llm_dedup:
   enabled: false
   model: "claude-haiku-4-5-20251001"
-  min_similarity: 0.70
   max_pairs_per_column: 10
   timeout: 10
 

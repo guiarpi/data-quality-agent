@@ -159,8 +159,9 @@ def assess_pairs(
         - enabled (bool, default False)
         - model (str, default DEFAULT_MODEL)
         - min_similarity (float, default 0.70) — pairs below it are not sent.
-          Note: categorical_cleaning only passes pairs that already meet
-          its own similarity_threshold, so a floor below that has no effect.
+          Not in the shipped configs: categorical_cleaning only passes pairs
+          that already meet its own similarity_threshold (0.85 by default),
+          so this floor only matters when it is set above that threshold.
         - max_pairs_per_column (int, default 10) — API calls per column,
           counting failed calls, since they cost time and possibly money
         - timeout (int seconds, default 10)

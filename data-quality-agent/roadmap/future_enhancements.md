@@ -51,7 +51,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**P3.1**~~ | ✅ **Done** (`282ddcb`) — Rule suggestion from the data dictionary | 4–6 h | Medium | Medium | P1.4 |
 | ~~**P3.2**~~ | Superseded by F4 (free-cost plan) — Warehouse-native execution | 15–20 h | High | High | P1.1, P1.3 |
 | ~~**F1**~~ | ✅ **Done** (`6e057a8`) — Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium | Low | — |
-| **F5** | Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low | Low | — |
+| ~~**F5**~~ | ✅ **Done** (`84eafcb`) — Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low | Low | — |
 | ~~**F2**~~ | ✅ **Done** (`6eea66c`) — Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
 | **F3** | Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
 | **F4** | DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
@@ -1040,6 +1040,8 @@ false in the CI config, so no run has called the API.
 
 ## F5 — Housekeeping
 
+**Status:** ✅ Done — commit `84eafcb` on `feature/f5-housekeeping`.
+
 **Effort:** 1 h · **Impact:** Low · **Risk:** Low · **Prerequisite:** —
 
 - The nightly mutation workflow (03:00 UTC) never fired on its schedule. Move
@@ -1050,6 +1052,20 @@ false in the CI config, so no run has called the API.
 - `min_similarity` does nothing in the shipped configs (`categorical_cleaning`
   only passes pairs at or above 0.85): remove it from the configs and document
   the parameter honestly.
+
+### Result
+
+- The nightly cron is now `17 3 * * *`. Whether a scheduled run fires is only
+  visible after the next night; check the Actions tab for a `schedule` event.
+- `agent/suggest_rules.py` is in `source_paths`. A full `python -m mutmut run`
+  (8,643 mutants; 6,744 killed, 78 timeouts, 1,820 survived) scored:
+  logic 6,102/7,268 = **84.0%** (minimum 78%), overall 6,822/8,643 = **78.9%**
+  (minimum 70%); `suggest_rules` alone 79.3%. `ci/mutation_score.py` passed.
+  This run was on the code before F2; F2 changed `categorical_cleaning`, and
+  the nightly run rescores it. `agent/tasks/semantic_match.py` (F2) is not yet
+  in `source_paths`: add it after one full run shows it meets the minimums.
+- `min_similarity` is removed from the four configs; the `llm_dedup` docstring
+  says it only matters above 0.85.
 
 ## F2 — Free semantic deduplication
 

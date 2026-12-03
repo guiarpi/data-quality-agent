@@ -69,8 +69,6 @@ llm_dedup:
   # When disabled (default), only string-similarity is used.
   enabled: false
   model: "claude-haiku-4-5-20251001"
-  # Pairs with similarity >= min_similarity are sent to the LLM for assessment
-  min_similarity: 0.70
   # Max pairs assessed per column per run (controls API cost)
   max_pairs_per_column: 10
   # API call timeout in seconds

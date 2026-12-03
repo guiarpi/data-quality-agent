@@ -5,7 +5,9 @@ name: Mutation testing
 # so it runs nightly and on demand rather than on every push.
 on:
   schedule:
-    - cron: "0 3 * * *"   # 03:00 UTC daily
+    # 03:17 UTC daily. Not on the hour: GitHub delays or drops scheduled runs
+    # most often at the top of the hour, and the 03:00 schedule never fired.
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 concurrency:
