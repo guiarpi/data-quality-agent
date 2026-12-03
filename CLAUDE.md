@@ -37,9 +37,9 @@ python ci/check_recall.py                                      # every planted d
 python ci/quality_gate.py                                      # CI thresholds (min and max), from the JSON
 python -m agent.runner --config ../examples/nyc311/agent_config.yaml   # real data (needs nyc311.csv)
 python -m mutmut run && python ci/mutation_score.py            # mutation score, ~1 h (nightly in CI)
-python ci/eval_llm_dedup.py --fake                             # LLM eval offline; without --fake it calls the paid API — ask first
-python -m agent.suggest_rules --config ci/ci_agent_config.yaml # rule suggestions from the dictionary (--llm calls the paid API — ask first)
-python ci/eval_rule_suggestion.py --deterministic             # rule-suggestion eval offline (--fake too); without either it calls the paid API
+python ci/eval_llm_dedup.py --fake                             # LLM eval offline; never run it without --fake (paid API)
+python -m agent.suggest_rules --config ci/ci_agent_config.yaml # rule suggestions from the dictionary (never --llm: paid API)
+python ci/eval_rule_suggestion.py --deterministic             # rule-suggestion eval offline (--fake too); never without one (paid API)
 ```
 
 A healthy run: all tests pass, 9/9 tasks complete, zero warnings with
@@ -76,6 +76,10 @@ dashboard is written.
   gracefully — they must never be able to break the core pipeline.
 - LLM code takes its client as a parameter (`assess_pairs(..., client=)`).
   Tests use a fake client and never call the network.
+- **Nothing may cost money.** No paid APIs, no paid warehouses or services
+  (owner's decision, 3 December 2026). The LLM options stay optional and off;
+  never run `--llm`, a live eval, or anything that needs an API key. Prefer
+  free, local tools (deterministic code, DuckDB).
 
 ## Known pitfalls — already fixed once, do not reintroduce
 
@@ -151,5 +155,5 @@ Items have IDs (P0.1, P0.2 … P3.2) and are ordered by priority.
 
 ## Out of scope — do not build
 
-Auto-fixing findings, a web UI, streaming validation. See the "Explicitly out of
+Auto-fixing findings, a web UI, streaming validation, anything paid. See the "Explicitly out of
 scope" section of the backlog for the reasoning.

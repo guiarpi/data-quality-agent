@@ -1,6 +1,12 @@
 # Future Enhancements
 
-**Status:** P0, P1 and P2 tiers done, and P3.1. P3.2 is backlog.
+**Status:** P0, P1 and P2 tiers done, and P3.1. The rest follows the free-cost
+plan (F1–F5), which supersedes P3.2.
+
+> **Free-cost decision (3 December 2026).** The project must cost nothing to
+> run: no paid APIs and no paid warehouses. The LLM features stay optional and
+> off; their live evaluations are not planned. Work that needed money is
+> replaced by free, local alternatives in [the F tier](#f--free-cost-plan).
 
 All seven validation tasks (`v1`–`v7`) and the three shipped enhancements (HTML
 dashboard, LLM semantic deduplication, CI/CD) are complete. This backlog
@@ -43,14 +49,20 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**P2.3**~~ | ✅ **Done** (`6353880`) — Duplicate row detection | 3–4 h | Medium | Low | P1.1 |
 | ~~**P2.4**~~ | ✅ **Done** (`c4479f6`) — Referential integrity across files | 6–8 h | High | Medium | P1.1 |
 | ~~**P3.1**~~ | ✅ **Done** (`282ddcb`) — Rule suggestion from the data dictionary | 4–6 h | Medium | Medium | P1.4 |
-| **P3.2** | Warehouse-native execution | 15–20 h | High | High | P1.1, P1.3 |
+| ~~**P3.2**~~ | Superseded by F4 (free-cost plan) — Warehouse-native execution | 15–20 h | High | High | P1.1, P1.3 |
+| **F1** | Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium | Low | — |
+| **F5** | Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low | Low | — |
+| **F2** | Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
+| **F3** | Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
+| **F4** | DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
 
 | Tier | Total effort |
 |---|---|
 | P0 | 9–12 h |
 | P1 | 15–21 h |
 | P2 | 16–22 h |
-| P3 | 19–26 h |
+| P3 | 19–26 h (P3.2 superseded) |
+| F | 18–26 h |
 | **All** | **59–81 h** |
 
 **Recommended sequence:** work strictly top to bottom. P0 is about a day and a
@@ -525,9 +537,10 @@ quality score that shows whether a prompt or model change helped or hurt.
   16 hard). `ci/eval_llm_dedup.py` reports agreement, coverage and accuracy
   overall and for hard and easy cases, plus every disagreement. `--fake`
   (always "same") scores 50%, the floor to beat.
-- **Not yet measured:** the eval has not been run against the real API. It
-  costs money, so it waits for the owner's go-ahead. No model score is stated
-  until a run produces one.
+- **Not planned:** the eval has not been run against the real API, and will
+  not be: the project uses no paid services (see the free-cost decision at the
+  top). No model score is stated. F2 replaces the LLM's role with a free
+  deterministic matcher, scored on the same labelled pairs.
 - **Found, not changed:** `min_similarity` (default 0.70) is documented as
   letting the LLM see borderline pairs, but `categorical_cleaning` passes only
   pairs at or above its own `similarity_threshold` (0.85), so pairs between
@@ -939,14 +952,18 @@ principle.
   431 → 553, passing on pandas 2.2.3 and 3.1.2); 17 deliberate breaks of
   `suggest_rules.py` each failed the suite; the CI sequence is unchanged
   (9/9 tasks, 0 warnings, recall 50/50, gate 20/20).
-- **Not yet measured:** the LLM's suggestions. Like P1.4's eval, the live run
-  (`python ci/eval_rule_suggestion.py`, 2 requests) waits for an API key.
-- `agent/suggest_rules.py` is outside mutmut's `source_paths`, so the nightly
-  mutation score does not cover it.
+- **Not planned:** measuring the LLM's suggestions, which needs the paid API
+  (see the free-cost decision at the top). F3 covers the "hard" cases with a
+  free domain vocabulary instead.
+- `agent/suggest_rules.py` was outside mutmut's `source_paths`; F5 adds it.
 
 ---
 
 ## P3.2 — Warehouse-native execution
+
+**Status:** Superseded by [F4](#f4--duckdb-execution-full-file-checks-on-csv-and-parquet).
+Snowflake and BigQuery cost money; F4 gets the main benefit (every row
+checked, no sample) from DuckDB, which is free and runs locally.
 
 **Effort:** 15–20 h · **Impact:** High · **Risk:** High · **Prerequisite:** P1.1, P1.3
 
@@ -991,6 +1008,125 @@ are unchanged.
 
 ---
 
+# F — Free-cost plan
+
+Decided on 3 December 2026: the project must cost nothing to run. Measured
+before planning: on P1.4's 42 labelled pairs, plain string similarity at the
+0.85 threshold is right on 29 (69%). It misses abbreviations and initials (UK /
+United Kingdom, HR / Human Resources, NYPD / New York Police Department,
+Sr. Engineer / Senior Engineer), variants (Gray / Grey, The Bronx / Bronx), and
+wrongly merges Austria / Australia, Women's / Men's Shoes and Administrator /
+Administration.
+
+**Scoring rule for F2 and F3:** both are scored on labelled sets that were seen
+while building them, which flatters the score. Before writing the code, each
+item adds fresh held-out cases, and the held-out score is the one reported.
+
+## F1 — Free-only: retire paid-API work
+
+**Effort:** 1 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** —
+
+- CI no longer passes `ANTHROPIC_API_KEY` to the agent, so no workflow can
+  call a paid API, even if a secret is added later.
+- The live LLM evaluations (P1.4, P3.1) are marked not planned.
+- CLAUDE.md: a project rule that nothing may cost money; the LLM options stay
+  optional, off by default, and tested only with fake clients.
+- README and QUICKSTART say the agent is complete without the LLM options and
+  that those options are paid.
+
+## F5 — Housekeeping
+
+**Effort:** 1 h · **Impact:** Low · **Risk:** Low · **Prerequisite:** —
+
+- The nightly mutation workflow (03:00 UTC) never fired on its schedule. Move
+  it off the hour, where GitHub drops scheduled runs least, and confirm a
+  scheduled run happens.
+- Add `agent/suggest_rules.py` to mutmut's `source_paths`; run a full mutation
+  run and keep the scores above their minimums.
+- `min_similarity` does nothing in the shipped configs (`categorical_cleaning`
+  only passes pairs at or above 0.85): remove it from the configs and document
+  the parameter honestly.
+
+## F2 — Free semantic deduplication
+
+**Effort:** 4–6 h · **Impact:** High · **Risk:** Medium · **Prerequisite:** F1
+
+### Goal
+
+Catch label variants that string similarity misses, and stop merging lookalikes
+that differ, without an LLM.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Write held-out labelled pairs first (new domains, same and different, hard cases) | 45 min |
+| Initials and acronyms: "UK" ↔ "United Kingdom", "NYPD" ↔ "New York Police Department" | 1 h |
+| Common abbreviations (Sr., Jr., Dept., St., Ave., Is., Intl.) and leading articles ("The") | 45 min |
+| A synonym list in YAML that the reviewer controls (Gray = Grey, F = Female) | 45 min |
+| Guards against lookalikes: a different first word, a gendered or negating prefix, a different word ending on a short word | 1 h |
+| Feed matches into `categorical_cleaning` as a new reason, with the same review and suppression | 1 h |
+| Score on P1.4's set and the held-out set; report both | 30 min |
+
+### Expected outcome
+
+More true variant pairs found and fewer false merges than the 29/42 baseline,
+measured on held-out pairs, at no cost and with no network access.
+
+## F3 — Domain vocabulary for rule suggestion
+
+**Effort:** 2–3 h · **Impact:** Medium · **Risk:** Low · **Prerequisite:** F1
+
+### Goal
+
+Suggest rules that a careful reader knows but the definition doesn't state
+(an NPS is 0–10, a month is 1–12, a percentage is 0–100, weekdays), from an
+editable vocabulary instead of an LLM.
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| Write held-out dictionary rows first | 30 min |
+| A shipped vocabulary file (term patterns → rule), extendable per project in YAML | 1 h |
+| Wire into `suggest_rules` as a third source, `vocabulary`, with its own confidence | 45 min |
+| Score on the P3.1 eval set (the 6 hard rows) and the held-out rows | 30 min |
+
+### Expected outcome
+
+The hard eval rows are suggested without an LLM, and the held-out rows show no
+rise in wrong rules.
+
+## F4 — DuckDB execution: full-file checks on CSV and Parquet
+
+**Effort:** 10–15 h · **Impact:** High · **Risk:** High · **Prerequisite:** P1.1, P1.3
+
+### Goal
+
+Count every row instead of a sample, for files larger than memory and for
+Parquet, using DuckDB (free, open-source, an ordinary pip package that runs
+in-process).
+
+### Subtasks
+
+| Subtask | Est. |
+|---|---|
+| `backend: pandas \| duckdb` config; pandas stays the default | 45 min |
+| Behind an interface, run each check's counting step as SQL on the file | 2 h |
+| SQL for null counts, range / enum / pattern rules, date order, placeholders | 3 h |
+| SQL for duplicate rows and referential integrity (orphans, key uniqueness) | 2 h |
+| Outliers: percentiles and standard deviation in SQL; fuzzy matching stays in Python on distinct values | 2 h |
+| Equivalence tests: each SQL check agrees with its pandas version on the same fixtures; recall 100% on the CI data under both backends | 2 h |
+| Measure on NYC 311 (full file vs sample): run time and findings | 1 h |
+
+### Expected outcome
+
+`backend: duckdb` gives the same finding types with exact full-file counts,
+and the case study states how full-file counts differ from the 50,000-row
+sample.
+
+---
+
 ## Explicitly out of scope
 
 Recorded so these boundaries are decisions rather than oversights:
@@ -1000,4 +1136,5 @@ Recorded so these boundaries are decisions rather than oversights:
 | Auto-fixing findings | Breaks the core principle: surface evidence, let a human decide. Merging `"Amend Booking"` into `"Amend a Booking"` may be wrong, and the tool cannot know. |
 | A web UI | The HTML dashboard and file-based review (P1.2) cover the need. A UI adds hosting, accounts and stored state for no analytical gain. |
 | Real-time streaming validation | A different problem with a different architecture. This tool validates datasets, not event streams. |
+| Paid APIs and paid warehouses | Decided on 3 December 2026: the project must cost nothing to run. Free, local alternatives replace them (F tier). |
 | Replacing dbt tests or Great Expectations | Complementary, not competing. This starts from a Markdown dictionary that non-technical stakeholders maintain, and runs before data reaches a warehouse. |

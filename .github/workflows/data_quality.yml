@@ -49,9 +49,8 @@ jobs:
       # ── Run agent (non-interactive, all tasks) ───────────────────────────────
       - name: Run data quality agent
         working-directory: data-quality-agent
-        env:
-          # Optional: set this secret in your repo to enable LLM deduplication.
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        # No API key is passed: the project uses no paid services, so CI can
+        # never call a paid API even if a secret is added to the repository.
         run: python -m agent.runner --config ci/ci_agent_config.yaml
 
       # ── Recall check ────────────────────────────────────────────────────────

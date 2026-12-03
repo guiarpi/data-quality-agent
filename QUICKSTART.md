@@ -268,11 +268,15 @@ CSV. Each report then ends with "Changes since last run", and the dashboard
 opens with a Trends section. On unchanged data it reports no changes; edit the
 CSV (blank out part of a column, add a column) and run again to see alerts.
 
-## Step 5 — Optional: LLM-assisted deduplication
+## Step 5 — Optional and paid: LLM-assisted deduplication
+
+**You can skip this step.** Everything above is free and complete without it.
+This option calls the paid Claude API, so it is off by default, CI never
+enables it, and the project's own development does not use it.
 
 The categorical cleaning task can send near-duplicate label pairs to Claude,
 along with the column's dictionary definition, to judge whether two labels mean
-the same thing. It is off by default.
+the same thing.
 
 ```bash
 pip install anthropic
@@ -292,7 +296,7 @@ asks the configured model about 42 human-labelled pairs (21 same, 21 different,
 
 ```bash
 python3 ci/eval_llm_dedup.py --fake   # free: checks the script, always answers "same"
-python3 ci/eval_llm_dedup.py          # 42 real API calls
+python3 ci/eval_llm_dedup.py          # 42 real API calls (paid)
 ```
 
 The always-"same" fake scores 50% agreement, which is the floor to beat. Each
@@ -334,8 +338,8 @@ run writes the model that answered and the scores to `ci/outputs/llm_eval/`.
    already has; 3 of the 9 are marked because they would flag a quarter or
    more of the values, since the synthetic data uses different labels from
    the dictionary. `--llm` also asks Claude, which can add rules a careful
-   reader knows but the text doesn't state (an NPS is 0–10); it needs the
-   API key from Step 5. Add the rules the dictionary can't express (date
+   reader knows but the text doesn't state (an NPS is 0–10); it is paid and
+   needs the API key from Step 5. Add the rules the dictionary can't express (date
    order, conditional nulls) by hand.
 5. Run it:
 
