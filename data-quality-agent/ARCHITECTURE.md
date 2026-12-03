@@ -83,6 +83,7 @@ flowchart TD
 | Knowledge Base | `knowledge/knowledge_base.py` | Load / save / query learnings.json; `check()` suppresses a false positive only within tolerance of its accepted magnitude |
 | HTML Reporter | `agent/report/html_report.py` | Single self-contained HTML dashboard combining all task reports with KPI cards |
 | LLM Dedup | `agent/tasks/llm_dedup.py` | Optional claude-haiku-4-5 semantic assessment of fuzzy label pairs |
+| Rule Suggestion | `agent/suggest_rules.py` | `python -m agent.suggest_rules`: range / enum / pattern rules from the dictionary text (and optionally Claude), dry-run on the sample, written to `suggested_rules_<stamp>.yaml` for review; never applied automatically |
 | Sampling | `agent/sampling.py` | `load_sample()` — the only place CSVs are read; random / stratified / head, seeded, chunked; only empty cells are null |
 | CI Data Generator | `ci/generate_ci_data.py` | Synthetic 2,000-row CSV for GitHub Actions runs, plus `planted.json` listing every planted defect |
 | CI Config | `ci/ci_agent_config.yaml` | Agent config used in CI (points at synthetic CSV) |

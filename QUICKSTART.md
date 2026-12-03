@@ -157,7 +157,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `431 passed`, in a few seconds.
+Expected: `553 passed`, in a few seconds.
 
 ---
 
@@ -312,8 +312,32 @@ run writes the model that answered and the scores to `ci/outputs/llm_eval/`.
    ```
 
 3. Edit `projects/my_project/agent_config.yaml` — set `csv_path` and
-   `dictionary_path`, then adjust the rules for your domain.
-4. Run it:
+   `dictionary_path`.
+4. Let the agent suggest rules from your dictionary, then review them:
+
+   ```bash
+   python3 -m agent.suggest_rules --config projects/my_project/agent_config.yaml
+   ```
+
+   It reads ranges ("(0–10)"), closed value lists ("(email, chat, phone)") and
+   formats ("YYYY-MM") from the definitions, tries each rule on a sample of
+   your CSV, and writes `suggested_rules_<timestamp>.yaml` showing what each
+   rule would flag. Nothing is added to your config. Set `accept: true` on
+   the rules you want, then print them as a snippet to paste under
+   `impossible_values:` / `invalid_entries:`:
+
+   ```bash
+   python3 -m agent.suggest_rules --accepted projects/my_project/outputs/suggestions/suggested_rules_<timestamp>.yaml
+   ```
+
+   On the CI config from Step 3 it suggests 9 rules and lists 5 the config
+   already has; 3 of the 9 are marked because they would flag a quarter or
+   more of the values, since the synthetic data uses different labels from
+   the dictionary. `--llm` also asks Claude, which can add rules a careful
+   reader knows but the text doesn't state (an NPS is 0–10); it needs the
+   API key from Step 5. Add the rules the dictionary can't express (date
+   order, conditional nulls) by hand.
+5. Run it:
 
    ```bash
    python3 -m agent.runner --config projects/my_project/agent_config.yaml
@@ -380,6 +404,7 @@ usual cause — check the file size and download again.
 | `examples/nyc311/reports/` | Output from the NYC 311 run in Step 4 |
 | `data-quality-agent/knowledge/learnings.json` | Human-reviewed false positives, created after your first review session |
 | `…/pending_review.yaml` | Findings awaiting a decision, with `review.mode: file` (next to the knowledge base) |
+| `…/suggestions/suggested_rules_*.yaml` | Rules suggested from the dictionary, waiting for review (`rule_suggestion.output_dir`) |
 
 Reports are timestamped rather than overwritten, so runs stay comparable over
 time and diff cleanly in git.

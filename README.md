@@ -60,7 +60,10 @@ After all tasks complete, the agent generates a single self-contained HTML file 
 **11. LLM Semantic Deduplication (optional)**
 When `llm_dedup.enabled: true` is set and `ANTHROPIC_API_KEY` is present, fuzzy near-duplicate label pairs from the categorical cleaning task are sent to `claude-haiku-4-5` alongside the column's dictionary definition. The model returns a verdict (`same` / `different` / `uncertain`) and a one-line reasoning string, surfaced in both Markdown and HTML reports. Gracefully skipped when the package or key is absent.
 
-**12. CI/CD**
+**12. Rule suggestion from the dictionary**
+`python -m agent.suggest_rules` reads the data dictionary and proposes range, enum and pattern rules: "(0–10)" becomes a range, "(email, chat, phone)" an allowed-values list, "(YYYY-MM)" a format. Each rule is tried on a sample of the CSV, so you see what it would flag before accepting it. Optionally, Claude adds rules that follow from well-known definitions. Suggestions are written to a YAML file for review and never added to the config automatically.
+
+**13. CI/CD**
 A GitHub Actions workflow (`.github/workflows/data_quality.yml`) runs on every push and pull request. It generates a synthetic 2,000-row CSV covering all dictionary columns, executes all quality tasks, checks that every defect planted in the data was detected (`ci/check_recall.py`), and evaluates minimum and maximum thresholds via `ci/quality_gate.py` — failing the build if a detector finds too little or too much. Reports are uploaded as downloadable workflow artifacts.
 
 Reports are written as timestamped Markdown files so every run is traceable and comparable over time.
@@ -73,6 +76,7 @@ Reports are written as timestamped Markdown files so every run is traceable and 
 data-quality-agent/
 ├── agent/
 │   ├── runner.py               # CLI orchestrator — task selection, pipeline, HTML dashboard
+│   ├── suggest_rules.py        # Suggest rules from the dictionary for review
 │   ├── report/
 │   │   ├── html_report.py      # Combines all task reports into a single HTML dashboard
 │   │   └── json_report.py      # Machine-readable run record (data_quality_run_*.json)
@@ -153,7 +157,7 @@ Edit `config/agent_config.yaml`. The file is organised into sections — one per
 | `knowledge_base_path` | Path to the learnings JSON file | `knowledge/learnings.json` |
 
 **Other sections** (all optional — sensible defaults apply if omitted):
-`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `html_report` · `llm_dedup` · `knowledge_base` · `sampling` · `review`
+`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `duplicate_rows` · `referential_integrity` · `datasets` · `html_report` · `json_output` · `trends` · `llm_dedup` · `rule_suggestion` · `knowledge_base` · `sampling` · `review`
 
 **Review in the terminal or in a file.** `review.mode: file` writes findings needing a decision to `pending_review.yaml`; set `decision`, `note` and `reviewer` (in a pull request, if you like) and the next run applies them. Every learning records who decided.
 
@@ -253,9 +257,12 @@ To use your own dictionary, update `dictionary_path` in `agent_config.yaml`. The
 - [x] LLM-assisted semantic deduplication — optional claude-haiku-4-5 call to assess fuzzy near-duplicate label pairs with data dictionary context (opt-in via config + `ANTHROPIC_API_KEY`)
 - [x] CI/CD — GitHub Actions workflow that generates synthetic data, runs all tasks, and enforces configurable quality gate thresholds
 
+- [x] Duplicate row detection — exact, near and key-based
+- [x] Referential integrity checks across multiple CSV files
+- [x] Rule suggestion from the data dictionary, with a dry run and human approval
+
 **Future enhancements**
-- [ ] Referential integrity checks across multiple CSV files
-- [ ] Duplicate row detection
+- [ ] Warehouse-native execution (see `data-quality-agent/roadmap/future_enhancements.md`)
 
 ---
 
