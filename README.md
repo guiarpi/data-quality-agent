@@ -57,11 +57,11 @@ The parent's key columns are read in full, not sampled, so a key that exists is 
 **10. HTML Dashboard**
 After all tasks complete, the agent generates a single self-contained HTML file combining every task report into one page — KPI summary cards at the top (colour-coded green/amber by finding count), a sticky sidebar for navigation, and fully styled Markdown tables. Enabled by default; toggled with `html_report.enabled` in config.
 
-**11. LLM Semantic Deduplication (optional)**
-When `llm_dedup.enabled: true` is set and `ANTHROPIC_API_KEY` is present, fuzzy near-duplicate label pairs from the categorical cleaning task are sent to `claude-haiku-4-5` alongside the column's dictionary definition. The model returns a verdict (`same` / `different` / `uncertain`) and a one-line reasoning string, surfaced in both Markdown and HTML reports. Gracefully skipped when the package or key is absent.
+**11. LLM Semantic Deduplication (optional, paid)**
+When `llm_dedup.enabled: true` is set and `ANTHROPIC_API_KEY` is present, fuzzy near-duplicate label pairs from the categorical cleaning task are sent to `claude-haiku-4-5` alongside the column's dictionary definition. The model returns a verdict (`same` / `different` / `uncertain`) and a one-line reasoning string, surfaced in both Markdown and HTML reports. Gracefully skipped when the package or key is absent. This calls a paid API, so it is off by default and the agent is complete without it.
 
 **12. Rule suggestion from the dictionary**
-`python -m agent.suggest_rules` reads the data dictionary and proposes range, enum and pattern rules: "(0–10)" becomes a range, "(email, chat, phone)" an allowed-values list, "(YYYY-MM)" a format. Each rule is tried on a sample of the CSV, so you see what it would flag before accepting it. Optionally, Claude adds rules that follow from well-known definitions. Suggestions are written to a YAML file for review and never added to the config automatically.
+`python -m agent.suggest_rules` reads the data dictionary and proposes range, enum and pattern rules: "(0–10)" becomes a range, "(email, chat, phone)" an allowed-values list, "(YYYY-MM)" a format. Each rule is tried on a sample of the CSV, so you see what it would flag before accepting it. Optionally (a paid API call, off by default), Claude adds rules that follow from well-known definitions. Suggestions are written to a YAML file for review and never added to the config automatically.
 
 **13. CI/CD**
 A GitHub Actions workflow (`.github/workflows/data_quality.yml`) runs on every push and pull request. It generates a synthetic 2,000-row CSV covering all dictionary columns, executes all quality tasks, checks that every defect planted in the data was detected (`ci/check_recall.py`), and evaluates minimum and maximum thresholds via `ci/quality_gate.py` — failing the build if a detector finds too little or too much. Reports are uploaded as downloadable workflow artifacts.

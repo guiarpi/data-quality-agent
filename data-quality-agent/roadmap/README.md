@@ -45,7 +45,8 @@ data quality lifecycle:
 
 ## Future enhancements
 
-The P0, P1 and P2 tiers and P3.1 are done; P3.2 is backlog. Each item is scoped with subtasks, effort, impact and
+The P0, P1 and P2 tiers and P3.1 are done. The project must cost nothing to run, so the rest follows the
+free-cost plan (F1–F5), which supersedes P3.2. Each item is scoped with subtasks, effort, impact and
 expected outcome in [`future_enhancements.md`](future_enhancements.md).
 
 | ID | Enhancement | Effort | Impact |
@@ -62,7 +63,12 @@ expected outcome in [`future_enhancements.md`](future_enhancements.md).
 | ~~P2.3~~ | ✅ Done (`6353880`) — Duplicate row detection | 3–4 h | Medium |
 | ~~P2.4~~ | ✅ Done (`c4479f6`) — Referential integrity across files | 6–8 h | High |
 | ~~P3.1~~ | ✅ Done (`282ddcb`) — Rule suggestion from the data dictionary | 4–6 h | Medium |
-| P3.2 | Warehouse-native execution | 15–20 h | High |
+| ~~P3.2~~ | Superseded by F4 — Warehouse-native execution | 15–20 h | High |
+| ~~F1~~ | ✅ Done (`6e057a8`) — Free-only: retire paid-API work, keep LLM features optional and off | 1 h | Medium |
+| F5 | Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low |
+| F2 | Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High |
+| F3 | Domain vocabulary for rule suggestion | 2–3 h | Medium |
+| F4 | DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High |
 
 **P0 items are correctness fixes:** a review showed the agent can currently be
 wrong without CI noticing. Work top to bottom; see the backlog doc for the
