@@ -376,3 +376,19 @@ def test_date_rules_read_numbers_as_text_not_epoch_nanoseconds():
 def test_timestamp_type_check_on_a_numeric_column_does_not_warn():
     ok, _, rate = _assert_no_warnings(dd._check_timestamp, pd.Series([9.223372e18, np.inf, 1.5]), 0.05)
     assert ok is False and rate == 1.0
+
+
+def test_iqr_survives_quartiles_at_the_float_limit():
+    """Found by the property test: interpolating quartiles between 1e308 and
+    -8e307 overflowed (a RuntimeWarning, an error under -W error)."""
+    import warnings
+    from agent.tasks.outliers import _iqr_outliers
+    series = pd.Series([float("nan"), 1e308, -7.976931e307, -7.976931e307])   # q3 lies between them
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = _iqr_outliers(series, 1.5)
+    assert result["total"] == 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        huge = _iqr_outliers(pd.Series([-1.7e308, -1.7e308, 1.7e308, 1.7e308]), 1.5)  # q3 - q1 overflows
+    assert huge["total"] == 0 and huge["fence_low"] == "—"
