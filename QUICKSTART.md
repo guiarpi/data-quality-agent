@@ -172,7 +172,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `738 passed`, in a few seconds.
+Expected: `749 passed`, in a few seconds.
 
 ---
 
