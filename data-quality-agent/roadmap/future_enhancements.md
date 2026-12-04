@@ -1,7 +1,7 @@
 # Future Enhancements
 
 **Status:** Done: the P0, P1 and P2 tiers, P3.1, and the free-cost plan
-(F1–F5), which supersedes P3.2.
+(F1–F5), which supersedes P3.2. Open: F6.
 
 > **Free-cost decision (3 December 2026).** The project must cost nothing to
 > run: no paid APIs and no paid warehouses. The LLM features stay optional and
@@ -55,6 +55,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**F2**~~ | ✅ **Done** (`6eea66c`) — Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
 | ~~**F3**~~ | ✅ **Done** (`c1f32cf`) — Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
 | ~~**F4**~~ | ✅ **Done** (`819c219`) — DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
+| **F6** | Mutation coverage of the full-file backend (`fullscan.py`) | 1–2 h | Low | Low | F4, P1.3 |
 
 | Tier | Total effort |
 |---|---|
@@ -1062,8 +1063,8 @@ false in the CI config, so no run has called the API.
   logic 6,102/7,268 = **84.0%** (minimum 78%), overall 6,822/8,643 = **78.9%**
   (minimum 70%); `suggest_rules` alone 79.3%. `ci/mutation_score.py` passed.
   This run was on the code before F2; F2 changed `categorical_cleaning`, and
-  the nightly run rescores it. `agent/tasks/semantic_match.py` (F2) is not yet
-  in `source_paths`: add it after one full run shows it meets the minimums.
+  the nightly run rescores it. (`agent/tasks/semantic_match.py`, added by F2,
+  is covered by `agent/tasks/` in `source_paths`; F6 reports its score.)
 - `min_similarity` is removed from the four configs; the `llm_dedup` docstring
   says it only matters above 0.85.
 
@@ -1278,6 +1279,23 @@ from the first), DuckDB does the reading and the checks keep their pandas code.
 - 738 tests on pandas 2 and 3.
 - Not covered by mutation testing: `fullscan.py` is copied for mutmut but is
   not in `source_paths`.
+
+## F6 — Mutation coverage of the full-file backend
+
+**Effort:** 1–2 h · **Impact:** Low · **Risk:** Low · **Prerequisite:** F4, P1.3
+
+### Goal
+
+`agent/fullscan.py` (F4) is only copied for mutmut, not mutated, so nothing
+measures whether the tests notice a change to it. Add it to `source_paths`,
+run a full mutation run, and report its score and that of
+`agent/tasks/semantic_match.py` (F2), which no full run has scored yet.
+
+### Expected outcome
+
+Both modules are scored, and the logic and overall scores stay above their
+minimums (78% and 70%). Surviving mutants that point at untested behaviour
+get tests.
 
 ---
 
