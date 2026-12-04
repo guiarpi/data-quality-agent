@@ -60,8 +60,10 @@ Prefer to skip the virtual environment? This works too:
 pip install pandas PyYAML markdown
 ```
 
-Three packages are required: `pandas`, `PyYAML`, `markdown`. A fourth,
-`anthropic`, is optional and only needed for the LLM feature in Step 5.
+Three packages are required: `pandas`, `PyYAML`, `markdown`. Two are optional:
+`duckdb` (free) checks every row instead of a sample and reads Parquet files
+(see "Check every row" below), and `anthropic` is only needed for the paid
+LLM feature in Step 5.
 
 ---
 
@@ -150,6 +152,19 @@ python3 ci/quality_gate.py
 
 Expected: `Quality gate: 22 checks, 0 failure(s)` and exit code 0.
 
+**Optional — the same run reading every row with DuckDB** (`pip install duckdb`).
+The CI file has 2,000 rows, no more than `sample_rows`, so the pandas sample
+already holds every row and the two backends must agree exactly:
+
+```bash
+python3 -m agent.runner --config ci/ci_agent_config.yaml --backend duckdb
+python3 ci/check_recall.py && python3 ci/quality_gate.py
+python3 ci/compare_backends.py
+```
+
+Expected: the report headers say `all 2,000 rows (full file, DuckDB backend)`,
+the same recall and gate results as above, and `Backends agree on all 9 tasks.`
+
 **Optional — run the test suite:**
 
 ```bash
@@ -157,7 +172,7 @@ pip install -r requirements-dev.txt
 python3 -m pytest
 ```
 
-Expected: `615 passed`, in a few seconds.
+Expected: `738 passed`, in a few seconds.
 
 ---
 
@@ -347,6 +362,11 @@ run writes the model that answered and the scores to `ci/outputs/llm_eval/`.
    ```bash
    python3 -m agent.runner --config projects/my_project/agent_config.yaml
    ```
+
+To check every row rather than a sample, add `--backend duckdb` (or set
+`execution.backend: duckdb` in the config). It needs `pip install duckdb`, works
+for files larger than memory, and also reads Parquet: point `csv_path` at a
+`.parquet` file.
 
 Each project keeps its own `learnings.json`, so false-positive decisions made on
 one dataset never leak into another.

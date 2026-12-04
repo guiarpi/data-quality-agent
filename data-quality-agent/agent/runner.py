@@ -15,7 +15,8 @@ from agent.report.trend_chart import render_trends_html
 from agent.report.trends import append_to_reports, compare, load_history, trends_config
 from agent.review.file_review import apply_pending, kb_resolver, write_pending
 from agent.review.reviewer import build_review_queue, run_review
-from agent.sampling import SamplingError, load_sample
+from agent.fullscan import FullScanError, load_data
+from agent.sampling import SamplingError
 from agent.tasks.base_task import RunContext, TaskResult
 from agent.tasks.data_dictionary import DataDictionaryTask
 from agent.tasks.data_types import DataTypesTask
@@ -133,6 +134,12 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Path to agent_config.yaml (default: <package>/../config/agent_config.yaml)",
     )
+    parser.add_argument(
+        "--backend",
+        choices=["pandas", "duckdb"],
+        default=None,
+        help="override execution.backend: pandas checks the sample, duckdb every row of the file",
+    )
     args = parser.parse_args(argv)
 
     base_dir = _default_base_dir()
@@ -142,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     config = _load_config(config_path)
+    if args.backend:
+        config["execution"] = {**(config.get("execution") or {}), "backend": args.backend}
 
     available_tasks = list(TASK_FACTORIES.keys())
     selected_task_names = _prompt_task_selection(available_tasks)
@@ -182,8 +191,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     try:
-        sample_df, sample_info = load_sample(csv_path, config)
-    except SamplingError as exc:
+        sample_df, sample_info, note = load_data(csv_path, config)
+    except (SamplingError, FullScanError) as exc:
         print(f"Config error: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
@@ -197,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"CSV contains no data rows: {csv_path}", file=sys.stderr)
         return 1
 
+    if note:
+        print(f"WARNING: {note}", file=sys.stderr)
     print(f"Sample: {sample_info.describe()}")
 
     # ── Other datasets (referential integrity, backlog P2.4) ─────────────────
@@ -211,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"CSV not found for datasets.{name}: {path}", file=sys.stderr)
             return 1
         try:
-            frames[name], info = load_sample(path, config)
+            frames[name], info, _ = load_data(path, config)
         except Exception as exc:
             print(f"Failed to read datasets.{name}: {path}\n  {type(exc).__name__}: {exc}",
                   file=sys.stderr)

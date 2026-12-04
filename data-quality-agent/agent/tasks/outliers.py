@@ -40,9 +40,17 @@ def _iqr_outliers(
     if finite.empty:
         return {"fence_low": "—", "fence_high": "—", "low_count": 0, "high_count": 0,
                 "total": 0, "rate": 0.0, "sample_low": [], "sample_high": []}
-    q1 = float(finite.quantile(0.25))
-    q3 = float(finite.quantile(0.75))
-    iqr = q3 - q1
+    # Interpolating between huge magnitudes (1e308 and -8e307) overflows; the
+    # check below handles a non-finite result, so the numpy warning is noise.
+    with np.errstate(invalid="ignore", over="ignore"):
+        q1 = float(finite.quantile(0.25))
+        q3 = float(finite.quantile(0.75))
+        iqr = q3 - q1
+
+    if not (math.isfinite(q1) and math.isfinite(q3) and math.isfinite(iqr)):
+        # Fences beyond the float range mean nothing: no IQR outliers.
+        return {"fence_low": "—", "fence_high": "—", "low_count": 0, "high_count": 0,
+                "total": 0, "rate": 0.0, "sample_low": [], "sample_high": []}
 
     if iqr == 0:
         # Constant column — no meaningful IQR.

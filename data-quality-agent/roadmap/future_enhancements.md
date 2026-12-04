@@ -1,7 +1,7 @@
 # Future Enhancements
 
-**Status:** P0, P1 and P2 tiers done, and P3.1. The rest follows the free-cost
-plan (F1–F5), which supersedes P3.2.
+**Status:** Done: the P0, P1 and P2 tiers, P3.1, and the free-cost plan
+(F1–F5), which supersedes P3.2.
 
 > **Free-cost decision (3 December 2026).** The project must cost nothing to
 > run: no paid APIs and no paid warehouses. The LLM features stay optional and
@@ -54,7 +54,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**F5**~~ | ✅ **Done** (`84eafcb`) — Housekeeping: nightly schedule, mutation coverage of `suggest_rules`, `min_similarity` | 1 h | Low | Low | — |
 | ~~**F2**~~ | ✅ **Done** (`6eea66c`) — Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
 | ~~**F3**~~ | ✅ **Done** (`c1f32cf`) — Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
-| **F4** | DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
+| ~~**F4**~~ | ✅ **Done** (`819c219`) — DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
 
 | Tier | Total effort |
 |---|---|
@@ -1226,6 +1226,58 @@ in-process).
 `backend: duckdb` gives the same finding types with exact full-file counts,
 and the case study states how full-file counts differ from the 50,000-row
 sample.
+
+### Result
+
+Built differently from the subtasks: instead of rewriting each check's
+counting in SQL (a second implementation of every detector, which could drift
+from the first), DuckDB does the reading and the checks keep their pandas code.
+
+- `agent/fullscan.py`: DuckDB copies the file once, every column as text,
+  into a temporary database on disk, so the file need not fit in memory.
+  Tasks get a `FullFrame` that loads one complete column at a time and types
+  it with pandas' CSV reader. Typing is per column, so a column is typed
+  exactly as a whole-file `read_csv` would type it. The same code on the same
+  rows gives the same answers.
+- Loaded columns stay cached up to `execution.cache_mb` (default 512). A
+  check that needs more than `df[col]` / `df[[cols]]` fails loudly instead
+  of loading the whole file.
+- `duplicate_rows` builds its row IDs a column at a time and loads only the
+  rows that are in a duplicate group.
+- Parquet is read through DuckDB for both the sample and the full scan.
+- Turn it on with `execution.backend: duckdb` or `--backend duckdb`. If the
+  `duckdb` package is missing, the run falls back to the sample with a
+  warning.
+- `ci/compare_backends.py` compares two run records. CI runs the agent under
+  both backends, then runs recall and the gate after each and compares the
+  two.
+- Equivalence: `tests/test_fullscan.py` runs every task under both backends
+  on four datasets (planted defects, adversarial, clean, Parquet) and
+  requires identical findings. CI data: 53/53 recall and the gate passes
+  under both, and `compare_backends` agrees on all 9 tasks. On the
+  50,099-row NYC 311 file the findings are identical, at 14.1 s vs 14.6 s.
+- Measured on a 500,408-row NYC 311 download (see
+  [CASE_STUDY.md](../../CASE_STUDY.md#every-row-against-a-sample-duckdb-backend)):
+  - Time and peak memory: 15.2 s and 626 MB for the sample, 299 s and
+    1,114 MB for the full scan. With `cache_mb: 4096` the checks took 141 s
+    instead of 296 s, at about 1 GB.
+  - Rates agree within tenths of a point.
+  - Pair counts do not: exact duplicates go from 2 to 213, and 60 s
+    resubmissions from 167 to 13,514.
+  - Rare placeholders appear in 6 more columns.
+  - Five columns exceed the categorical cardinality limit on the full file
+    and are skipped.
+- Fixed along the way:
+  - The IQR quartiles overflowed at the float limit, a pre-existing bug the
+    property test found on main.
+  - Two runs in the same second overwrote each other's run record.
+- 21 deliberate breaks of the backend, the duplicate row IDs and the
+  comparison script were all caught by tests. Two of them (row IDs that
+  confused a value with a null, and overwritten run records) were missed at
+  first and now have tests.
+- 738 tests on pandas 2 and 3.
+- Not covered by mutation testing: `fullscan.py` is copied for mutmut but is
+  not in `source_paths`.
 
 ---
 

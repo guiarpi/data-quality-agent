@@ -68,6 +68,21 @@ jobs:
         working-directory: data-quality-agent
         run: python ci/quality_gate.py --reports-dir ci/outputs/reports
 
+      # ── Full-file backend (F4) ──────────────────────────────────────────────
+      # The same data with every row read by DuckDB. The CI file has no more
+      # rows than sample_rows, so both backends must find exactly the same;
+      # recall and the gate run again on this second run record.
+      - name: Run data quality agent (DuckDB backend)
+        working-directory: data-quality-agent
+        run: python -m agent.runner --config ci/ci_agent_config.yaml --backend duckdb
+
+      - name: Check recall and quality gate (DuckDB backend)
+        working-directory: data-quality-agent
+        run: |
+          python ci/check_recall.py
+          python ci/quality_gate.py --reports-dir ci/outputs/reports
+          python ci/compare_backends.py --reports-dir ci/outputs/reports
+
       # ── Upload reports ───────────────────────────────────────────────────────
       - name: Upload reports
         if: always()   # upload even if an earlier step failed

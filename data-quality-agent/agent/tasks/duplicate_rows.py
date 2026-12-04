@@ -20,6 +20,10 @@ Counts are "extra" rows: a group of 3 identical rows is 1 group and 2
 duplicate rows. The rate is extra rows / rows in the sample. Each finding
 lists sample groups with the columns whose values differ inside the group.
 
+Rows are compared a column at a time (`_row_ids`), and only the rows inside
+duplicate groups are ever loaded whole, so the same code checks a sample or,
+with the DuckDB backend, every row of a file larger than memory.
+
 Suppression is keyed on the check's label ("exact", "near" or the key rule's
 label) and measured by the rate, so an accepted level comes back when the
 duplicate rate grows beyond tolerance.
@@ -31,8 +35,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
+from agent.fullscan import FullFrame
 from agent.sampling import describe_sample, load_sample
 from agent.tasks.base_task import BaseTask, RunContext, TaskResult, skipped_section
 from agent.tasks.dtypes import to_utc_datetime
@@ -55,10 +61,37 @@ def _text(values: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
     return values.astype("string").str.replace("\x00", "\\x00", regex=False)
 
 
-def _row_ids(frame: pd.DataFrame) -> pd.Series:
-    """One integer per distinct row of `frame`; a null equals a null."""
-    text = _text(frame)
-    return text.groupby(list(text.columns), dropna=False, sort=False).ngroup()
+def _row_ids(frame: Any, transform: Any = None) -> pd.Series:
+    """One integer per distinct row of `frame`; a null equals a null.
+
+    Built a column at a time: each column's values are numbered and combined
+    with the ids so far, so only one column and a few integer arrays are in
+    memory. `transform` maps a column to the text compared (default `_text`).
+    """
+    transform = transform or _text
+    n = len(frame)
+    ids = np.zeros(n, dtype=np.int64)
+    for c in frame.columns:
+        codes, uniques = pd.factorize(transform(frame[c]), use_na_sentinel=False)
+        if len(uniques) > 1:
+            # ids < n and codes < len(uniques) <= n, so the product fits in int64.
+            ids, _ = pd.factorize(ids * len(uniques) + codes.astype(np.int64))
+    return pd.Series(ids, index=pd.RangeIndex(n))
+
+
+def _near_text(series: pd.Series) -> pd.Series:
+    return _text(_normalise(series))
+
+
+def _columns(df: Any, names: list[str]) -> Any:
+    """`df` restricted to `names` without loading anything when it is a FullFrame."""
+    return df.select(names) if isinstance(df, FullFrame) else df[names]
+
+
+def _take(df: Any, positions: list[int]) -> pd.DataFrame:
+    if isinstance(df, FullFrame):
+        return df.take(positions)
+    return df.iloc[positions].reset_index(drop=True)
 
 
 def _normalise(series: pd.Series) -> pd.Series:
@@ -94,14 +127,19 @@ def _groups(labels: pd.Series) -> list[list[int]]:
     return sorted(groups, key=lambda g: (-len(g), g[0]))
 
 
-def _finding(df: pd.DataFrame, *, label: str, check: str, columns: list[str],
+def _finding(df: Any, *, label: str, check: str, columns: list[str],
              groups: list[list[int]], shared: list[str], max_groups: int,
              description: str) -> dict[str, Any]:
     extra = sum(len(g) - 1 for g in groups)
     differing_counts: dict[str, int] = {}
     details = []
+    # Only the rows in some group are loaded whole.
+    union = sorted({p for g in groups for p in g})
+    rows = _take(df, union)
+    at = {p: i for i, p in enumerate(union)}
     for g in groups:
-        d = _group_detail(df, g, shared)
+        d = _group_detail(rows, [at[p] for p in g], shared)
+        d["rows"] = g
         for c in d["differing"]:
             differing_counts[c] = differing_counts.get(c, 0) + 1
         if len(details) < max_groups:
@@ -195,7 +233,7 @@ class DuplicateRowsTask(BaseTask):
 
         exact_labels = None
         if (check_exact or check_near) and compared:
-            exact_labels = _row_ids(df[compared])
+            exact_labels = _row_ids(_columns(df, compared))
         if check_exact and exact_labels is not None:
             candidates.append(_finding(
                 df, label="exact", check="exact", columns=compared, groups=_groups(exact_labels),
@@ -203,7 +241,7 @@ class DuplicateRowsTask(BaseTask):
                 description="Rows identical to another row across all compared columns",
             ))
         if check_near and exact_labels is not None:
-            near_labels = _row_ids(pd.concat([_normalise(df[c]) for c in compared], axis=1))
+            near_labels = _row_ids(_columns(df, compared), _near_text)
             # Near duplicates only: groups that hold more than one exact form.
             groups = []
             for g in _groups(near_labels):

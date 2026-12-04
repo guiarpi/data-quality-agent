@@ -80,6 +80,8 @@ data-quality-agent/
 │   ├── runner.py               # CLI orchestrator — task selection, pipeline, HTML dashboard
 │   ├── suggest_rules.py        # Suggest rules from the dictionary for review
 │   ├── rule_vocabulary.yaml    # Domain terms → rules (hour 0–23, NPS 0–10, ISO codes …)
+│   ├── sampling.py             # The row sample every task reads (random, stratified, head)
+│   ├── fullscan.py             # execution.backend: duckdb — every row, CSV or Parquet
 │   ├── report/
 │   │   ├── html_report.py      # Combines all task reports into a single HTML dashboard
 │   │   └── json_report.py      # Machine-readable run record (data_quality_run_*.json)
@@ -160,11 +162,13 @@ Edit `config/agent_config.yaml`. The file is organised into sections — one per
 | `knowledge_base_path` | Path to the learnings JSON file | `knowledge/learnings.json` |
 
 **Other sections** (all optional — sensible defaults apply if omitted):
-`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `duplicate_rows` · `referential_integrity` · `datasets` · `html_report` · `json_output` · `trends` · `llm_dedup` · `rule_suggestion` · `knowledge_base` · `sampling` · `review`
+`missing_values` · `data_types` · `impossible_values` · `invalid_entries` · `outliers` · `categorical_cleaning` · `duplicate_rows` · `referential_integrity` · `datasets` · `html_report` · `json_output` · `trends` · `llm_dedup` · `rule_suggestion` · `knowledge_base` · `sampling` · `execution` · `review`
 
 **Review in the terminal or in a file.** `review.mode: file` writes findings needing a decision to `pending_review.yaml`; set `decision`, `note` and `reviewer` (in a pull request, if you like) and the next run applies them. Every learning records who decided.
 
 **Samples represent the whole file.** `sampling.method` is `random` by default (seeded, read in chunks so large files never load in full), `stratified` to take an equal share per stratum of a column such as `created_date` by month, or `head` for the first rows. Every report header states the method, seed and rows sampled. Only empty cells count as null, so strings like `N/A` reach the placeholder check; list strings in `sampling.na_values` to treat them as null.
+
+**Or check every row.** `execution.backend: duckdb` (or `python -m agent.runner --backend duckdb`) reads the whole file with [DuckDB](https://duckdb.org) — free, open-source, in-process (`pip install duckdb`) — instead of a sample, for CSV and Parquet files, including files larger than memory. DuckDB copies the file once into a temporary on-disk database; each check then loads only the complete columns it needs and runs its usual code on them, so the finding types are the same and the counts cover every row. On a file no larger than the sample, both backends give identical results; CI checks that on every push (`ci/compare_backends.py`). Without the `duckdb` package the run warns and uses the sample. Parquet input (`csv_path: data.parquet`) also needs `duckdb` and is read as if exported to CSV. A full scan is slower (on 500,408 NYC 311 rows, 299 s against 15 s for the sample) but counts what a sample misses, above all duplicate pairs: see [the case study](CASE_STUDY.md#every-row-against-a-sample-duckdb-backend).
 
 **Accepted findings are tied to their size.** A false positive is suppressed only while it stays within the level recorded at review time plus a tolerance (`knowledge_base.tolerance`, e.g. `high_null: 0.10`). If it gets meaningfully worse it is reported again as "previously accepted, now worse", showing both values. An optional `review_after_days` brings accepted findings back for re-review.
 
@@ -263,9 +267,7 @@ To use your own dictionary, update `dictionary_path` in `agent_config.yaml`. The
 - [x] Duplicate row detection — exact, near and key-based
 - [x] Referential integrity checks across multiple CSV files
 - [x] Rule suggestion from the data dictionary, with a dry run and human approval
-
-**Future enhancements**
-- [ ] Warehouse-native execution (see `data-quality-agent/roadmap/future_enhancements.md`)
+- [x] Full-file execution with DuckDB, for CSV and Parquet (replaces the planned warehouse-native execution: no paid warehouses)
 
 ---
 

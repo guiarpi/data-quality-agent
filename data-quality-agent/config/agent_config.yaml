@@ -338,6 +338,20 @@ knowledge_base:
   # null = never expire.
   review_after_days: null
 
+execution:
+  # pandas (default): every check runs on the sample configured under
+  # sampling. duckdb: every row of the file is checked, for CSV and Parquet
+  # files, including files larger than memory (backlog F4). Needs
+  # pip install duckdb; without it the run warns and uses the sample. Same
+  # checks and finding types; counts cover the whole file. Override for one
+  # run with: python -m agent.runner --backend duckdb
+  backend: pandas
+  memory_limit: null      # e.g. "4GB"; DuckDB spills to temp_directory beyond it
+  temp_directory: null    # where the temporary database goes (default: system temp)
+  cache_mb: 512           # complete columns kept in memory between checks; columns
+                          # beyond it are read again. Raise it if memory allows: on
+                          # 500,408 NYC 311 rows, 4096 halved the time (296 s -> 141 s)
+
 # Sampling — which rows the tasks analyse (data_dictionary.sample_rows sets how many).
 #   random      (default) uniform random sample; reproducible with `seed`; read in
 #               chunks so large files never load in full
