@@ -1,7 +1,7 @@
 # Future Enhancements
 
 **Status:** Done: the P0, P1 and P2 tiers, P3.1, and the free-cost plan
-(F1–F5), which supersedes P3.2. Open: F6.
+(F1–F6), which supersedes P3.2.
 
 > **Free-cost decision (3 December 2026).** The project must cost nothing to
 > run: no paid APIs and no paid warehouses. The LLM features stay optional and
@@ -55,7 +55,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**F2**~~ | ✅ **Done** (`6eea66c`) — Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High | Medium | F1 |
 | ~~**F3**~~ | ✅ **Done** (`c1f32cf`) — Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
 | ~~**F4**~~ | ✅ **Done** (`819c219`) — DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
-| **F6** | Mutation coverage of the full-file backend (`fullscan.py`) | 1–2 h | Low | Low | F4, P1.3 |
+| ~~**F6**~~ | ✅ **Done** (`07b8e2b`) — Mutation coverage of the full-file backend (`fullscan.py`) | 1–2 h | Low | Low | F4, P1.3 |
 
 | Tier | Total effort |
 |---|---|
@@ -1282,6 +1282,8 @@ from the first), DuckDB does the reading and the checks keep their pandas code.
 
 ## F6 — Mutation coverage of the full-file backend
 
+**Status:** ✅ Done — commit `07b8e2b` on `feature/f6-mutmut-coverage`.
+
 **Effort:** 1–2 h · **Impact:** Low · **Risk:** Low · **Prerequisite:** F4, P1.3
 
 ### Goal
@@ -1296,6 +1298,44 @@ run a full mutation run, and report its score and that of
 Both modules are scored, and the logic and overall scores stay above their
 minimums (78% and 70%). Surviving mutants that point at untested behaviour
 get tests.
+
+### Result
+
+- **A broken measurement, found first.** With `fullscan.py` added, a full run
+  reported logic 94.6%, with 1,751 timeouts (78 before F4). Re-running
+  timed-out mutants by hand showed most were survivors. Two test helpers
+  wrote Parquet with `duckdb.sql()`, DuckDB's shared default connection.
+  mutmut runs each mutant in a forked process, and a fork made after that
+  connection was used hangs on its next query (reproduced: 0/5 forked
+  children finished with the default connection, 5/5 with their own). Every
+  mutant whose tests reached a Parquet test hung until killed and was counted
+  as caught. The helpers now open and close their own connection, and
+  CLAUDE.md lists the pitfall. The nightly run on `main` has had the same
+  inflation since F4 merged; this fixes it.
+- **Clean run** (`fullscan.py` in `source_paths`, before new tests): 10,216
+  mutants, 7 timeouts, 3.25 mutants/s (about 10× faster). Logic 83.6%,
+  overall 78.8%; `fullscan` 74.8%, `semantic_match` 85.1% (its first full
+  score).
+- **11 new tests** for what `fullscan`'s survivors showed untested:
+  - `memory_limit` and `temp_directory` reaching DuckDB, with the temporary
+    database on disk;
+  - `close()` releasing everything and running twice;
+  - quotes in paths and column names (the test helper itself did not escape
+    them);
+  - one-row and header-only files, and chunk sizes;
+  - a `select()` view sharing its frame's cache, and the cache measuring text
+    at its real size;
+  - `reset_index()` defaults and `duckdb_available()` without the package.
+  Mutants that only change message text or are equivalent were left.
+- **Final run:** logic 7,394/8,767 = **84.3%**, overall 8,134/10,216 =
+  **79.6%**; `fullscan` **89.0%** (325/365), `semantic_match` 85.1%.
+  `ci/mutation_score.py` passes.
+  - The machine was heavily loaded during this run (load average about 160),
+    and 44 mutants timed out. Two re-run by mutmut were survivors, so treat
+    all 44 as possibly not caught.
+  - 17 of the 44 are in logic functions. Worst case: logic 84.1%, overall
+    79.2%.
+- 749 tests on pandas 2 and 3.
 
 ---
 

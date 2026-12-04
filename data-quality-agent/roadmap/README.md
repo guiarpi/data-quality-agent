@@ -45,8 +45,8 @@ data quality lifecycle:
 
 ## Future enhancements
 
-The P0, P1 and P2 tiers, P3.1 and the free-cost plan (F1–F5) are done. The project must cost nothing
-to run, so the free-cost plan supersedes P3.2. F6 is open. Each item is scoped with subtasks, effort, impact and
+The P0, P1 and P2 tiers, P3.1 and the free-cost plan (F1–F6) are done. The project must cost nothing
+to run, so the free-cost plan supersedes P3.2. Each item is scoped with subtasks, effort, impact and
 expected outcome in [`future_enhancements.md`](future_enhancements.md).
 
 | ID | Enhancement | Effort | Impact |
@@ -69,7 +69,7 @@ expected outcome in [`future_enhancements.md`](future_enhancements.md).
 | ~~F2~~ | ✅ Done (`6eea66c`) — Free semantic deduplication (initials, abbreviations, synonyms) | 4–6 h | High |
 | ~~F3~~ | ✅ Done (`c1f32cf`) — Domain vocabulary for rule suggestion | 2–3 h | Medium |
 | ~~F4~~ | ✅ Done (`819c219`) — DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High |
-| F6 | Mutation coverage of the full-file backend (`fullscan.py`) | 1–2 h | Low |
+| ~~F6~~ | ✅ Done (`07b8e2b`) — Mutation coverage of the full-file backend (`fullscan.py`) | 1–2 h | Low |
 
 **P0 items are correctness fixes:** a review showed the agent can currently be
 wrong without CI noticing. Work top to bottom; see the backlog doc for the
