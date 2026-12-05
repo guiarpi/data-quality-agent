@@ -155,12 +155,10 @@ def write_clean(tmp: Path) -> dict[str, Any]:
 def write_parquet_of_defects(tmp: Path) -> dict[str, Any]:
     """The defects CSV turned into Parquet by DuckDB: Parquet is read as if
     exported to CSV, so it must give the CSV's findings."""
-    import duckdb
     config = write_defects(tmp)
     csv = Path(config["data_dictionary"]["csv_path"])
     parquet = tmp / "orders.parquet"
-    duckdb.sql(f"COPY (SELECT * FROM read_csv('{csv}', all_varchar=true, header=true)) "
-               f"TO '{parquet}' (FORMAT parquet)")
+    write_parquet(parquet, f"SELECT * FROM read_csv('{csv}', all_varchar=true, header=true)")
     config["data_dictionary"]["csv_path"] = str(parquet)
     return config
 
@@ -268,9 +266,17 @@ def test_awkward_columns(tmp_path):
 
 
 def write_parquet(path: Path, select: str) -> None:
-    """Parquet written by DuckDB, so the tests need no pyarrow."""
+    """Parquet written by DuckDB, so the tests need no pyarrow.
+
+    Uses its own connection, never duckdb.sql(): that shares one default
+    connection per process, and a process forked after using it (mutmut runs
+    each mutant in a fork) hangs on its next query."""
     import duckdb
-    duckdb.sql(f"COPY ({select}) TO '{path}' (FORMAT parquet)")
+    con = duckdb.connect()
+    try:
+        con.execute(f"COPY ({select}) TO {fullscan._literal(path)} (FORMAT parquet)")
+    finally:
+        con.close()
 
 
 TYPED = """SELECT * FROM (VALUES
@@ -408,6 +414,122 @@ def test_bad_execution_config(cfg, message):
 
 def test_default_backend_is_pandas():
     assert execution_config({})["backend"] == "pandas"
+
+
+# ---------------------------------------------------------------------------
+# Details found by mutation testing (F6)
+# ---------------------------------------------------------------------------
+
+def _setting(full: FullFrame, name: str) -> str:
+    return full._source._con.execute(f"SELECT current_setting('{name}')").fetchone()[0]
+
+
+def test_memory_limit_and_temp_directory_reach_duckdb(tmp_path):
+    csv = tmp_path / "f.csv"
+    csv.write_text("a\n1\n", encoding="utf-8")
+    temp = tmp_path / "spill"
+    temp.mkdir()
+    full, _ = open_full(csv, {"execution": {"memory_limit": "100MB", "temp_directory": str(temp)}})
+    default, _ = open_full(csv, {})
+    assert _setting(full, "memory_limit") != _setting(default, "memory_limit")
+    assert _setting(full, "memory_limit").startswith(("95", "100"))   # DuckDB reports MiB
+    assert _setting(full, "temp_directory") == str(temp)
+    # The copy of the file lives on disk in its own folder, so it can be larger than memory.
+    folder = Path(full._source._dir)
+    assert folder.parent == temp and folder.name.startswith("dq_fullscan_")
+    assert (folder / "scan.duckdb").is_file()
+
+
+def test_close_releases_everything_and_can_run_twice(tmp_path):
+    csv = tmp_path / "f.csv"
+    csv.write_text("a\n1\n", encoding="utf-8")
+    source = open_full(csv, {})[0]._source
+    folder = Path(source._dir)
+    source.close()
+    assert source._con is None and not folder.exists()
+    source.close()                                   # nothing left: no error
+
+
+def test_quotes_in_paths_and_column_names(tmp_path):
+    folder = tmp_path / "it's here"
+    folder.mkdir()
+    csv = folder / "o'brien.csv"
+    pd.DataFrame({'say "hi"': ["x", "y"], "plain": [1, 2]}).to_csv(csv, index=False)
+    full, _ = open_full(csv, {})
+    assert list(full.columns) == ['say "hi"', "plain"]
+    assert full['say "hi"'].tolist() == ["x", "y"]
+    assert full._source.typed(['say "hi"', "plain"]).values.tolist() == [["x", 1], ["y", 2]]
+    parquet = folder / "it's.parquet"
+    write_parquet(parquet, f"SELECT * FROM read_csv({fullscan._literal(csv)}, all_varchar=true)")
+    chunks = list(fullscan.raw_chunks(parquet, 100, usecols=['say "hi"', "plain"]))
+    assert pd.concat(chunks).values.tolist() == [["x", "1"], ["y", "2"]]
+
+
+def test_a_single_row_file(tmp_path):
+    csv = tmp_path / "one.csv"
+    csv.write_text("a,b\n7,x\n", encoding="utf-8")
+    full, info = open_full(csv, {})
+    assert full["a"].tolist() == [7] and full["b"].tolist() == ["x"]
+    assert (info.sample_rows, info.rows_sampled, info.rows_in_file) == (1, 1, 1)
+
+
+def test_raw_chunks_of_a_header_only_file_keep_the_columns(tmp_path):
+    parquet = tmp_path / "empty.parquet"
+    write_parquet(parquet, "SELECT 1 AS a, 'x' AS b WHERE false")
+    for usecols, names in ((None, ["a", "b"]), (["b"], ["b"])):
+        chunks = list(fullscan.raw_chunks(parquet, 100, usecols=usecols))
+        assert len(chunks) == 1 and chunks[0].empty
+        assert list(chunks[0].columns) == names
+        assert all(chunks[0][c].dtype == object for c in names)
+
+
+def test_raw_chunks_come_in_blocks_of_2048_rows(tmp_path):
+    parquet = tmp_path / "big.parquet"
+    write_parquet(parquet, "SELECT range AS a FROM range(10000)")
+    sizes = [len(c) for c in fullscan.raw_chunks(parquet, 5000)]    # 5000 rounds up to 3 x 2048
+    assert sizes == [6144, 3856]
+    sizes = [len(c) for c in fullscan.raw_chunks(parquet, 100)]     # at least one block
+    assert sizes[0] == 2048 and sum(sizes) == 10000
+
+
+def test_parse_text_returns_exactly_the_columns_given():
+    raw = pd.DataFrame({"a": ["1", "2"], "b": ["x", ""]}, dtype=object)
+    typed = fullscan.parse_text(raw, {})
+    assert list(typed.columns) == ["a", "b"] and typed["a"].tolist() == [1, 2]
+
+
+def test_a_view_shares_the_cache_of_its_frame(frame):
+    frame["a"]
+    view = frame.select(["a", "b"])
+    view["a"]
+    assert view.loads == 0                           # already loaded by the frame
+    view["b"]
+    assert frame["b"] is view["b"] and frame.loads == 1
+
+
+def test_the_cache_measures_text_at_its_real_size(tmp_path):
+    """String columns count their characters, not just their pointers, so a
+    budget that fits the pointers but not the text keeps one column."""
+    csv = tmp_path / "t.csv"
+    text = pd.DataFrame({"a": ["x" * 200] * 2000, "b": ["y" * 200] * 2000})
+    text.to_csv(csv, index=False)
+    shallow = sum(int(text[c].memory_usage(index=False, deep=False)) for c in text)
+    deep = sum(int(text[c].memory_usage(index=False, deep=True)) for c in text)
+    assert shallow * 4 < deep
+    full = open_full(csv, {"execution": {"cache_mb": (shallow * 2) / 1024 / 1024}})[0]
+    full["a"], full["b"], full["a"]
+    assert full.loads == 3
+
+
+def test_reset_index_defaults_to_drop(frame):
+    assert frame.reset_index() is frame
+
+
+def test_duckdb_available_is_false_when_the_package_is_missing(monkeypatch):
+    import sys
+    assert fullscan.duckdb_available()
+    monkeypatch.setitem(sys.modules, "duckdb", None)                 # import duckdb now fails
+    assert not fullscan.duckdb_available()
 
 
 # ---------------------------------------------------------------------------

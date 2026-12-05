@@ -29,7 +29,7 @@ Running from the repo root fails with `ModuleNotFoundError: No module named 'age
 
 ```bash
 pip install -r requirements-dev.txt                            # runtime + pytest + mutmut
-python -m pytest                                               # 738 tests, a few seconds
+python -m pytest                                               # 749 tests, a few seconds
 HYPOTHESIS_PROFILE=dev python -m pytest tests/test_properties.py  # 1,000 random tables
 python ci/generate_ci_data.py                                  # seeded synthetic CSV
 python -m agent.runner --config ci/ci_agent_config.yaml        # all 9 tasks
@@ -110,6 +110,11 @@ backend), `ci/compare_backends.py` exits 0, and an HTML dashboard is written.
 - `mutmut run "<pattern>"` (a partial run) resets every other mutant to
   "not checked". Score only after a full `python -m mutmut run`;
   `ci/mutation_score.py` refuses an incomplete run.
+- Never call `duckdb.sql()` / `duckdb.query()` (the shared default connection),
+  in code or tests: open a connection with `duckdb.connect()` and close it.
+  mutmut runs each mutant in a forked process, and a fork made after the
+  default connection was used hangs on its next query. Every such mutant then
+  "times out", which counts as caught: the score rises while testing nothing.
 - Shared module-level config dicts in tests must be deep-copied before a test
   changes them: mutmut runs tests in a different order and exposed one leak.
 - `runner.py` and `reviewer.py` skip interactive prompts when stdin isn't a
