@@ -1,7 +1,7 @@
 # Future Enhancements
 
 **Status:** Done: the P0, P1 and P2 tiers, P3.1, and the free-cost plan
-(F1–F6), which supersedes P3.2.
+(F1–F6), which supersedes P3.2. Open: F7 (raise the lowest mutation scores).
 
 > **Free-cost decision (3 December 2026).** The project must cost nothing to
 > run: no paid APIs and no paid warehouses. The LLM features stay optional and
@@ -56,6 +56,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**F3**~~ | ✅ **Done** (`c1f32cf`) — Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
 | ~~**F4**~~ | ✅ **Done** (`819c219`) — DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
 | ~~**F6**~~ | ✅ **Done** (`07b8e2b`) — Mutation coverage of the full-file backend (`fullscan.py`) | 1–2 h | Low | Low | F4, P1.3 |
+| **F7** | Raise the lowest mutation scores (`data_types`, `outliers`, `suggest_rules`) | 3–5 h | Low | Low | F6 |
 
 | Tier | Total effort |
 |---|---|
@@ -63,8 +64,8 @@ Estimates are in focused working hours, assuming familiarity with the
 | P1 | 15–21 h |
 | P2 | 16–22 h |
 | P3 | 19–26 h (P3.2 superseded) |
-| F | 18–26 h |
-| **All** | **59–81 h** |
+| F | 22–33 h |
+| **All** | **81–114 h** |
 
 **Recommended sequence:** work strictly top to bottom. P0 is about a day and a
 half and makes every existing finding trustworthy. P1 makes it safe to change the code.
@@ -1310,8 +1311,9 @@ get tests.
   children finished with the default connection, 5/5 with their own). Every
   mutant whose tests reached a Parquet test hung until killed and was counted
   as caught. The helpers now open and close their own connection, and
-  CLAUDE.md lists the pitfall. The nightly run on `main` has had the same
-  inflation since F4 merged; this fixes it.
+  CLAUDE.md lists the pitfall. The nightly runs on `main` before F6 were not
+  affected: `fullscan.py` was not mutated then, and they scored 84.0% logic
+  with 6 timeouts (4 and 5 December).
 - **Clean run** (`fullscan.py` in `source_paths`, before new tests): 10,216
   mutants, 7 timeouts, 3.25 mutants/s (about 10× faster). Logic 83.6%,
   overall 78.8%; `fullscan` 74.8%, `semantic_match` 85.1% (its first full
@@ -1336,6 +1338,65 @@ get tests.
   - 17 of the 44 are in logic functions. Worst case: logic 84.1%, overall
     79.2%.
 - 749 tests on pandas 2 and 3.
+- **Nightly runs since F6** (6, 7 and 8 December, commit `a35c523`): logic
+  7,377/8,767 = 84.1%, overall 8,096/10,216 = 79.2%, 8 timeouts.
+
+---
+
+## F7 — Raise the lowest mutation scores
+
+**Status:** Open.
+
+**Effort:** 3–5 h · **Impact:** Low · **Risk:** Low · **Prerequisite:** F6
+
+### Goal
+
+Find what the surviving mutants of the three lowest-scoring modules show is
+untested, and add tests for it. Explain why `data_types` scores lower in CI
+than locally.
+
+### Evidence
+
+From the nightly run of 8 December (commit `a35c523`, pandas 3.1.2, mutmut
+3.10.0). The overall project scores were logic 84.1% and overall 79.2%.
+
+| Module | Logic | Overall | Logic survivors |
+|---|---|---|---|
+| `agent.tasks.data_types` | 271/369 = 73.4% | 299/471 = 63.5% | 98 |
+| `agent.tasks.outliers` | 602/756 = 79.6% | 740/980 = 75.5% | 154 |
+| `agent.suggest_rules` | 1,802/2,229 = 80.8% | 1,802/2,229 = 80.8% | 427 |
+
+- `data_types` scored 76.4% logic in the last full local run (F6, pandas
+  2.2.3, mutmut 3.9), against 73.4% in CI. The pandas version is the likely
+  cause: some code paths differ between pandas 2 and 3. This is not yet
+  confirmed.
+- On the overall score, which also counts report-formatting code, the
+  lowest after `data_types` are `data_dictionary` (73.4%),
+  `categorical_cleaning` (74.3%), `missing_values` and `outliers` (75.5%
+  each). Their logic scores are 81.2% or higher, so this item leaves them
+  out.
+
+### Subtasks
+
+| Task | Effort |
+|---|---|
+| Run mutmut on pandas 3 locally (the `venv-pd3` setup) and confirm, or rule out, the version as the cause of the `data_types` gap | 30 min |
+| List the logic survivors of `data_types` and sort them: untested behaviour, message text only, or equivalent | 45 min |
+| Same for `outliers` | 45 min |
+| Same for `suggest_rules`, starting with the functions that have the most survivors | 1 h |
+| Add unit tests in `test_detectors.py` (or the module's own test file) for the untested behaviour; break each tested branch once to see the new test fail | 1–2 h |
+| One full `python -m mutmut run`, then `ci/mutation_score.py`; record the scores here | 30 min (+ run time) |
+
+### Expected outcome
+
+- Each of the three modules reaches at least 85% logic, or the remaining
+  survivors are recorded as equivalent or text-only, with examples.
+- The project logic score rises above its current 84.1%. The minimums
+  (78% logic, 70% overall) are not raised in this item.
+- The CI and local difference for `data_types` is explained, with a run that
+  shows it.
+- Tests only: no change to detector behaviour, so QUICKSTART's planted
+  findings stay the same.
 
 ---
 
