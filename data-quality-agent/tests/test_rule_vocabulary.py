@@ -161,8 +161,54 @@ def test_bad_project_terms_are_refused_with_a_reason(term, message):
 
 
 def test_vocabulary_must_be_a_list():
-    with pytest.raises(sr.VocabularyError, match="must be a list"):
+    with pytest.raises(sr.VocabularyError) as info:
         sr.load_vocabulary({"vocabulary": {"name": "x"}})
+    assert str(info.value) == "rule_suggestion.vocabulary must be a list of terms"
+
+
+def test_an_empty_regex_is_refused():
+    with pytest.raises(sr.VocabularyError) as info:
+        sr.load_vocabulary({"vocabulary": [{**TIER, "definition": ""}], "use_shipped_vocabulary": False})
+    assert str(info.value) == "rule_suggestion.vocabulary[0] 'plan tier': definition must be a regex string"
+
+
+def test_a_bad_term_in_a_vocabulary_file_is_named_by_file_and_position(tmp_path):
+    path = tmp_path / "words.yaml"
+    path.write_text(yaml.safe_dump({"terms": [TIER, {**TIER, "confidence": 2}]}), encoding="utf-8")
+    with pytest.raises(sr.VocabularyError) as info:
+        sr.load_vocabulary({}, path)
+    assert str(info.value).startswith("words.yaml[1] 'plan tier': confidence must be")
+
+
+@pytest.mark.parametrize("confidence, kept", [(1, 1.0), (0.123, 0.12)])
+def test_term_confidence_up_to_one_rounded_to_two_places(confidence, kept):
+    [term] = sr.load_vocabulary({"vocabulary": [{**TIER, "confidence": confidence}],
+                                 "use_shipped_vocabulary": False})
+    assert term["confidence"] == kept
+
+
+def test_term_regexes_ignore_case():
+    [term] = sr.load_vocabulary({"vocabulary": [{**TIER, "column": None, "definition": "Subscription PLAN"}],
+                                 "use_shipped_vocabulary": False})
+    assert term["definition"].search("the subscription plan of the account")
+
+
+def test_column_key_folds_case_and_trims_separators():
+    assert sr._column_key("__Plan Tier__") == "plan_tier"
+    assert sr._column_key("Plan-Tier (v2)") == "plan_tier_v2"
+
+
+def test_vocabulary_skips_timestamps_and_signed_columns_but_goes_on():
+    """A skipped column (timestamp, signed or already covered) does not stop the next one."""
+    terms = sr.load_vocabulary({"vocabulary": [TIER], "use_shipped_vocabulary": False})
+    entries = {"a_tier": {"definition": "When", "data_type": "Timestamp"},
+               "b_tier": {"definition": "Change in plan", "data_type": "String"},
+               "c_tier": {"definition": "Plan", "data_type": "String"},
+               "d_tier": {"definition": "Plan"}}            # no data type: text
+    existing = [{"task": "invalid_entries", "rule": {"column": "C_TIER"}}]
+    out = sr.extract_vocabulary(entries, terms, existing)
+    assert [s["rule"]["column"] for s in out] == ["d_tier"]
+    assert out[0]["evidence"] == "vocabulary: plan tier ('_tier')"
 
 
 def test_shipped_file_is_valid_and_ordered():

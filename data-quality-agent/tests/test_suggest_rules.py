@@ -173,6 +173,104 @@ def test_booleans_and_timestamps_get_no_rule(data_type):
     assert one("flag", "True if abandoned within 10 seconds (0-10)", data_type) == []
 
 
+@pytest.mark.parametrize("data_type, definition", [
+    ("Boolean", "Answered (yes, no)"),                     # a list, still no rule
+    ("Timestamp", "Start (HH:MM)"),                        # a format, still no rule
+])
+def test_booleans_and_timestamps_get_no_list_or_format_rule(data_type, definition):
+    assert one("flag", definition, data_type) == []
+
+
+def range_hint(column, confidence, evidence, **bounds):
+    return {"task": "impossible_values", "rule": {"type": "range", "column": column, **bounds},
+            "confidence": confidence, "sources": ["dictionary_text"], "evidence": evidence}
+
+
+def entries_hint(column, rule, confidence, evidence):
+    return {"task": "invalid_entries", "rule": {"column": column, **rule},
+            "confidence": confidence, "sources": ["dictionary_text"], "evidence": evidence}
+
+
+def enum_hint(allowed, evidence, confidence=0.85):
+    return entries_hint("c", {"type": "enum", "allowed": allowed, "case_insensitive": True},
+                        confidence, evidence)
+
+
+@pytest.mark.parametrize("column, definition, expected", [
+    # Explicit ranges: equal bounds are a range; a Unicode minus is a minus.
+    ("x", "Score (5-5)", range_hint("x", 0.9, "(5-5)", min=5, max=5)),
+    ("x", "Temperature (−5 to 40)", range_hint("x", 0.9, "(−5 to 40)", min=-5, max=40)),
+    # Scales: 2 to 100 points, in digits or words.
+    ("x", "Satisfaction on a 2-point scale", range_hint("x", 0.8, "2-point scale", min=1, max=2)),
+    ("x", "Satisfaction on a 100-point scale", range_hint("x", 0.8, "100-point scale", min=1, max=100)),
+    ("x", "Rating on a five point likert scale", range_hint("x", 0.8, "five point likert scale", min=1, max=5)),
+    # One-sided bounds, alone or together (equal is allowed).
+    ("x", "Seats, at least 2", range_hint("x", 0.75, "at least 2", min=2)),
+    ("x", "Seats, at most 9", range_hint("x", 0.75, "at most 9", max=9)),
+    ("x", "Seats, at least 3 and at most 3", range_hint("x", 0.75, "at least 3; at most 3", min=3, max=3)),
+    # Latitude and longitude, from the text (any case) or the column name.
+    ("lat", "Position", range_hint("lat", 0.7, "latitude", min=-90, max=90)),
+    ("Latitude", "Position", range_hint("Latitude", 0.7, "latitude", min=-90, max=90)),
+    ("store_latitude", "Position", range_hint("store_latitude", 0.7, "latitude", min=-90, max=90)),
+    ("pos", "LATITUDE of the store", range_hint("pos", 0.7, "latitude", min=-90, max=90)),
+    ("lon", "Position", range_hint("lon", 0.7, "longitude", min=-180, max=180)),
+    ("longitude", "Position", range_hint("longitude", 0.7, "longitude", min=-180, max=180)),
+    ("store_longitude", "Position", range_hint("store_longitude", 0.7, "longitude", min=-180, max=180)),
+    ("pos", "LONGITUDE of the store", range_hint("pos", 0.7, "longitude", min=-180, max=180)),
+])
+def test_number_rules_carry_confidence_and_evidence(column, definition, expected):
+    assert one(column, definition, "Number") == [expected]
+
+
+@pytest.mark.parametrize("definition", [
+    "Satisfaction on a 1-point scale",
+    "Satisfaction on a 101-point scale",
+    "Seats, at least 4 and at most 3",
+])
+def test_number_rules_outside_their_limits_give_nothing(definition):
+    assert one("x", definition, "Integer") == []
+
+
+@pytest.mark.parametrize("column, definition, expected", [
+    ("zip", "Where", entries_hint("zip", {"type": "pattern", "pattern": sr.ZIP_PATTERN}, 0.6,
+                                  "zip code (US 5-digit or ZIP+4)")),
+    ("addr", "Customer ZIP code", entries_hint("addr", {"type": "pattern", "pattern": sr.ZIP_PATTERN}, 0.6,
+                                               "zip code (US 5-digit or ZIP+4)")),
+    ("mail", "Customer E-mail address", entries_hint("mail", {"type": "pattern", "pattern": sr.EMAIL_PATTERN},
+                                                     0.6, "email address")),
+    ("t", "Start time (HH:MM, 24-hour clock)", entries_hint("t", {"type": "pattern", "pattern": r"^\d{2}:\d{2}$"},
+                                                            0.9, "HH:MM")),
+    ("c", "Channel, one of email, chat or phone. More text",
+     enum_hint(["email", "chat", "phone"], "one of email, chat or phone")),
+    ("c", "Channel ('email', \"chat\", `phone`)",
+     enum_hint(["email", "chat", "phone"], "('email', \"chat\", `phone`)")),
+    ("c", "Status (Open or Closed)", enum_hint(["Open", "Closed"], "(Open or Closed)")),
+    ("c", "Size code: S, M or L", enum_hint(["S", "M", "L"], "S, M or L", confidence=0.75)),
+    ("c", "Status (one two three, four)", enum_hint(["one two three", "four"], "(one two three, four)")),
+    ("c", "Status (" + "a" * 40 + ", b)", enum_hint(["a" * 40, "b"], "(" + "a" * 40 + ", b)")),
+    ("c", "Codes (" + ", ".join(f"c{i}" for i in range(50)) + ")",
+     enum_hint([f"c{i}" for i in range(50)], "(" + ", ".join(f"c{i}" for i in range(50)) + ")")),
+])
+def test_text_rules_carry_confidence_and_evidence(column, definition, expected):
+    assert one(column, definition, "String") == [expected]
+
+
+@pytest.mark.parametrize("definition", [
+    "Status (Open, Closed, ETC)",                            # "etc" in any case
+    "Status (THE open, closed)",                             # sentence words in any case
+    "Status (one two three four, five)",                     # more than three words
+    "Status (" + "a" * 41 + ", b)",                          # more than 40 characters
+    "Codes (" + ", ".join(f"c{i}" for i in range(51)) + ")",  # more than 50 values
+])
+def test_lists_past_their_limits_are_not_enums(definition):
+    assert one("c", definition, "String") == []
+
+
+def test_extract_all_tolerates_missing_fields():
+    assert sr.extract_all({"a": {}, "b": {"data_type": "Integer"}, "c": {"definition": "Kind (x, y)"}}) == [
+        enum_hint(["x", "y"], "(x, y)")]
+
+
 def test_extract_all_reads_every_row_in_order():
     entries = {"a": {"definition": "Score (0-10)", "data_type": "Integer"},
                "b": {"definition": "Free text", "data_type": "String"},
@@ -231,12 +329,52 @@ def test_validate_rejects(task, rule, message):
         sr.validate_rule(task, rule, COLUMNS)
 
 
+@pytest.mark.parametrize("rule, message", [
+    ("range", "rule is not an object"),
+    ({"type": "range", "column": ""}, "column is missing"),
+    ({"type": "range", "column": "NPS"}, "a range needs min, max or both"),
+    ({"type": "range", "column": "NPS", "min": True}, "min must be a number, got True"),
+    ({"type": "range", "column": "NPS", "max": "9"}, "max must be a number, got '9'"),
+    ({"type": "range", "column": "NPS", "min": float("nan")}, "min must be finite"),
+    ({"type": "range", "column": "NPS", "max": float("-inf")}, "max must be finite"),
+    ({"type": "enum", "column": "NPS", "allowed": ["a"]}, "allowed must be a list of 2 to 50 values"),
+    ({"type": "enum", "column": "NPS", "allowed": ["a", "A"]}, "allowed values repeat"),
+])
+def test_validate_rejection_messages_are_exact(rule, message):
+    with pytest.raises(sr.InvalidRule) as info:
+        sr.validate_rule(None, rule, COLUMNS)
+    assert str(info.value) == message
+
+
+def test_validate_accepts_the_limits():
+    """min equal to max, and exactly 50 enum values, are allowed."""
+    assert sr.validate_rule(None, {"type": "range", "column": "NPS", "min": 3, "max": 3})[1] == {
+        "type": "range", "column": "NPS", "min": 3, "max": 3}
+    allowed = [f"v{i}" for i in range(50)]
+    assert sr.validate_rule(None, {"type": "enum", "column": "NPS", "allowed": allowed})[1]["allowed"] == allowed
+
+
+def test_validate_keeps_the_enum_case_setting_description_and_longest_pattern():
+    _, enum = sr.validate_rule(None, {"type": "enum", "column": "NPS", "allowed": ["a", "b"],
+                                      "case_insensitive": False, "description": " d "})
+    assert enum == {"type": "enum", "column": "NPS", "allowed": ["a", "b"], "case_insensitive": False,
+                    "description": "d"}
+    assert sr.validate_rule(None, {"type": "pattern", "column": "NPS", "pattern": "a" * 300})[1]["pattern"] == "a" * 300
+
+
+def test_validate_keeps_integers_exact_and_whole_floats_as_integers():
+    big = 2 ** 53 + 1                                      # not representable as a float
+    _, rule = sr.validate_rule(None, {"type": "range", "column": "NPS", "min": big, "max": 1e20})
+    assert rule["min"] == big
+    assert type(rule["max"]) is int and rule["max"] == 10 ** 20
+
+
 def test_validate_without_columns_accepts_any_column():
     assert sr.validate_rule(None, {"type": "range", "column": "anything", "min": 0})[1]["column"] == "anything"
 
 
 @pytest.mark.parametrize("value, expected", [
-    (0.8, 0.8), (1.7, 1.0), (-1, 0.0), ("high", 0.5), (None, 0.5), (True, 0.5), (float("nan"), 0.5),
+    (0.8, 0.8), (0.123, 0.12), (1.7, 1.0), (-1, 0.0), ("high", 0.5), (None, 0.5), (True, 0.5), (float("nan"), 0.5),
 ])
 def test_confidence_is_clamped_with_a_neutral_default(value, expected):
     assert sr._confidence(value) == expected
@@ -315,6 +453,44 @@ def test_llm_request_carries_the_dictionary_rows_and_settings():
     assert "| COMMENT | Free / text | String |" in text   # a pipe would break the table
 
 
+def test_llm_rows_table_is_exact():
+    assert sr._llm_rows({"A": {"definition": "x | y", "data_type": "Integer"}, "B": {}}) == (
+        "| Variable | Definition | Data Type |\n| --- | --- | --- |\n"
+        "| A | x / y | Integer |\n| B |  |  |")
+
+
+def test_llm_message_is_from_the_user():
+    client = Client()
+    sr.suggest_with_llm(ENTRIES, {}, client)
+    assert [m["role"] for m in client.calls[0]["messages"]] == ["user"]
+
+
+def test_llm_one_row_per_request_is_allowed():
+    client = Client()
+    _, info = sr.suggest_with_llm(ENTRIES, {"rows_per_request": 0}, client)
+    assert info["requests"] == len(ENTRIES) == len(client.calls)
+
+
+def test_llm_answer_without_a_model_name_counts_as_the_requested_model():
+    client = Client(SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text='{"rules": []}')]))
+    _, info = sr.suggest_with_llm({"NPS": ENTRIES["NPS"]}, {"model": "claude-req"}, client)
+    assert info["models_answered"] == ["claude-req"]
+
+
+def test_llm_rejections_record_the_proposal_and_exact_reason(caplog):
+    entries = {"WHEN": {"definition": "Time", "data_type": "Timestamp"}, "N": {"definition": "n"}}
+    client = Client(llm(["x", {"type": "range", "column": "when", "min": 0},
+                         {"type": "range", "column": "n", "min": 0}]),
+                    response('{"suggestions": []}'))
+    found, info = sr.suggest_with_llm(entries, {"rows_per_request": 1}, client)
+    assert info["rejected"] == [
+        {"proposal": "x", "reason": "proposal is not an object"},
+        {"proposal": {"type": "range", "column": "when", "min": 0}, "reason": "WHEN is a Timestamp column"}]
+    assert [f["rule"] for f in found] == [{"type": "range", "column": "N", "min": 0}]
+    assert info["failed_requests"] == [{"columns": ["N"], "error": 'answer has no "rules" list'}]
+    assert 'suggest_rules: LLM request 2 failed: answer has no "rules" list' in caplog.text
+
+
 def test_llm_rows_are_sent_in_chunks():
     client = Client()
     _, info = sr.suggest_with_llm(ENTRIES, {"rows_per_request": 3}, client)
@@ -383,6 +559,27 @@ def test_different_rules_for_one_column_are_both_kept():
     a = sug({"type": "range", "column": "lat", "min": -90, "max": 90})
     b = sug({"type": "range", "column": "lat", "min": 40.4, "max": 41}, "llm")
     assert len(sr.merge([a, b])) == 2
+
+
+@pytest.mark.parametrize("a, b", [
+    ({"type": "range", "column": "x", "min": 0}, {"type": "range", "column": "x", "min": 1}),
+    ({"type": "range", "column": "x", "max": 5}, {"type": "range", "column": "x", "max": 6}),
+    ({"type": "enum", "column": "x", "allowed": ["a", "b"]}, {"type": "enum", "column": "x", "allowed": ["a", "c"]}),
+])
+def test_rules_differing_in_one_bound_or_value_are_not_merged(a, b):
+    assert len(sr.merge([sug(a), sug(b, "llm")])) == 2
+
+
+def test_merge_takes_the_evidence_of_the_second_when_the_first_has_none():
+    a = sug({"type": "range", "column": "x", "min": 0}, conf=0.9, evidence="")
+    b = sug({"type": "range", "column": "x", "min": 0}, "llm", 0.6, "e")
+    assert sr.merge([a, b])[0]["evidence"] == "e"
+
+
+def test_llm_evidence_is_trimmed_to_200_characters():
+    client = Client(llm([{"type": "range", "column": "NPS", "min": 0, "evidence": " " + "e" * 300}]))
+    found, _ = sr.suggest_with_llm({"NPS": ENTRIES["NPS"]}, {}, client)
+    assert found[0]["evidence"] == "e" * 200
 
 
 def test_merge_keeps_the_higher_confidence_only():
@@ -540,6 +737,153 @@ def test_command_writes_a_reviewable_file(project):
     assert loaded["dry_run_sample"].startswith("all 4 rows")
 
 
+def flagged(would_flag, examples):
+    return {"status": "checked", "values_checked": 4, "would_flag": would_flag, "would_flag_rate": 0.25,
+            "examples": examples, "warning": "would flag 25% of values: the rule or the dictionary may be "
+                                             "wrong, or the data really is this bad"}
+
+
+def test_command_document_in_full(project):
+    path, doc = run_command(project, config_path="agent_config.yaml")
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert loaded.pop("generated_at") == doc.pop("generated_at")
+    assert loaded == json.loads(json.dumps(doc))
+    item = {"accept": False, "sources": ["dictionary_text"]}
+    assert doc == {
+        "config": "agent_config.yaml",
+        "dictionary": str((project["dir"] / "dictionary.md").resolve()),
+        "csv": str((project["dir"] / "data.csv").resolve()),
+        "dry_run_sample": "all 4 rows (file has no more than sample_rows = 100)",
+        "llm": {"used": False, "reason": "off (rule_suggestion.use_llm or --llm)"},
+        "summary": {"dictionary_rows": 7, "suggested": 4, "from_dictionary_text": 4, "from_vocabulary": 0,
+                    "from_llm": 0, "from_both": 0, "already_configured": 1,
+                    "configured_differs_from_dictionary": 0, "below_min_confidence": 0, "would_flag_warnings": 4},
+        "suggestions": [
+            {**item, "task": "impossible_values", "confidence": 0.9, "evidence": "(0–10)",
+             "definition": "Net Promoter Score (0–10)", "dry_run": flagged(1, ["12"]),
+             "rule": {"label": "nps_range", "type": "range", "column": "NPS", "min": 0, "max": 10,
+                      "description": "NPS must be between 0 and 10"}},
+            {**item, "task": "impossible_values", "confidence": 0.6, "evidence": "Time in seconds",
+             "definition": "Time in seconds spent waiting", "dry_run": flagged(1, ["-3"]),
+             "rule": {"label": "wait_sec_non_negative", "type": "range", "column": "WAIT_SEC", "min": 0,
+                      "description": "WAIT_SEC must be at least 0"}},
+            {**item, "task": "invalid_entries", "confidence": 0.85, "evidence": "(email, chat, phone)",
+             "definition": "Channel used (email, chat, phone)", "dry_run": flagged(1, ["fax"]),
+             "rule": {"label": "channel_enum", "type": "enum", "column": "CHANNEL",
+                      "allowed": ["email", "chat", "phone"], "case_insensitive": True,
+                      "description": "CHANNEL must be one of: email, chat, phone"}},
+            {**item, "task": "invalid_entries", "confidence": 0.9, "evidence": "YYYY-MM",
+             "definition": "Contact month (YYYY-MM)", "dry_run": flagged(1, ["2024/03"]),
+             "rule": {"label": "month_format", "type": "pattern", "column": "MONTH", "pattern": r"^\d{4}-\d{2}$",
+                      "description": r"MONTH must match ^\d{4}-\d{2}$"}},
+        ],
+        "already_configured": [{"column": "CSAT", "type": "range", "configured_label": "csat_range",
+                                "same_as_dictionary": True,
+                                "suggested": {"type": "range", "column": "CSAT", "min": 1, "max": 5}}],
+        "below_min_confidence": [],
+    }
+
+
+def line(confidence: str, label: str, description: str, flag: str) -> str:
+    """One rule line of the summary: label padded to 34, description to 60."""
+    return "  " + confidence + "  " + label.ljust(34) + " " + description.ljust(60) + "  " + flag
+
+
+def test_command_summary_printed_in_full(project, capsys):
+    path, doc = run_command(project)
+    sr._print_summary(path, doc)
+    assert capsys.readouterr().out.splitlines() == [
+        "Read 7 dictionary rows; 4 rules suggested (4 from the definition text, 0 from the vocabulary, "
+        "0 from the LLM, 0 from more than one).",
+        "LLM: not used (off (rule_suggestion.use_llm or --llm)).",
+        "1 already checked by the config (0 checking something different from the dictionary); "
+        "0 below min_confidence. Both are listed in the file.",
+        "Dry run: all 4 rows (file has no more than sample_rows = 100)",
+        line("0.90", "nps_range", "NPS must be between 0 and 10", "would flag 1/4  ⚠"),
+        line("0.60", "wait_sec_non_negative", "WAIT_SEC must be at least 0", "would flag 1/4  ⚠"),
+        line("0.85", "channel_enum", "CHANNEL must be one of: email, chat, phone", "would flag 1/4  ⚠"),
+        line("0.90", "month_format", r"MONTH must match ^\d{4}-\d{2}$", "would flag 1/4  ⚠"),
+        f"Wrote {path}",
+        "Set accept: true on the rules you want, then run with --accepted <file>.",
+    ]
+
+
+def test_command_with_llm_summary_and_odd_cases(project, capsys):
+    """LLM used; an unnamed configured rule; a suggestion exactly at min_confidence; a
+    warn rate above every rate; LLM rules sorted into dictionary order."""
+    cfg = project["config"]
+    cfg["impossible_values"]["rules"].append({"column": "WAIT_SEC", "max": 600})      # unnamed, different
+    cfg["rule_suggestion"].update(min_confidence=0.6, warn_violation_rate=0.3)
+    client = Client(llm([
+        {"type": "pattern", "column": "CHANNEL", "pattern": "^[a-z]+$", "confidence": 0.7, "label": "unnamed"},
+        {"type": "enum", "column": "TOPIC", "allowed": ["billing", "login"], "confidence": 0.59},
+        {"type": "range", "column": "IS_VIP", "min": 0},
+    ], model="claude-answered"))
+    path, doc = run_command(project, use_llm=True, client=client)
+    assert [s["rule"]["label"] for s in doc["suggestions"]] == [
+        "nps_range", "channel_enum", "unnamed_2", "month_format"]
+    # WAIT_SEC (confidence 0.6, exactly the minimum) is kept, then set aside as configured.
+    assert doc["already_configured"][1] == {
+        "column": "WAIT_SEC", "type": "range", "configured_label": "unnamed", "same_as_dictionary": False,
+        "suggested": {"type": "range", "column": "WAIT_SEC", "min": 0}}
+    assert doc["below_min_confidence"] == [{"task": "invalid_entries", "confidence": 0.59,
+                                            "rule": {"type": "enum", "column": "TOPIC",
+                                                     "allowed": ["billing", "login"], "case_insensitive": True}}]
+    assert doc["summary"]["would_flag_warnings"] == 0
+    sr._print_summary(path, doc)
+    out = capsys.readouterr().out.splitlines()
+    assert out[1] == "LLM: claude-answered, 1 request(s), 0 failed, 1 proposal(s) rejected."
+    assert out[2].startswith("2 already checked by the config (1 checking something different")
+    assert out[3] == "Dry run: all 4 rows (file has no more than sample_rows = 100)"
+    assert out[4].endswith("  would flag 1/4")
+
+
+def test_command_summary_of_statuses_without_a_check(project, capsys):
+    doc = {"summary": {k: 0 for k in ("dictionary_rows", "suggested", "from_dictionary_text", "from_vocabulary",
+                                      "from_llm", "from_both", "already_configured",
+                                      "configured_differs_from_dictionary", "below_min_confidence")},
+           "llm": {"used": True, "models_answered": [], "requests": 2, "failed_requests": [{}, {}], "rejected": []},
+           "dry_run_sample": "off",
+           "suggestions": [{"confidence": 0.5, "dry_run": {"status": "column not in CSV"},
+                            "rule": {"label": "x_range", "type": "range", "column": "x", "max": 1}},
+                           {"confidence": 0.5, "rule": {"label": "y_range", "type": "range", "column": "y", "max": 1}}]}
+    sr._print_summary(Path("f.yaml"), doc)
+    out = capsys.readouterr().out.splitlines()
+    assert out[1] == "LLM: no answer, 2 request(s), 2 failed, 0 proposal(s) rejected."
+    assert out[4] == line("0.50", "x_range", "x must be at most 1", "column not in CSV")
+    assert out[5] == line("0.50", "y_range", "y must be at most 1", "")
+
+
+def test_command_with_nothing_to_suggest_or_no_csv_path(project):
+    project["config"]["rule_suggestion"]["min_confidence"] = 1.0
+    _, doc = run_command(project)
+    assert doc["dry_run_sample"] == "not needed: no new suggestions"
+    del project["config"]["rule_suggestion"]["min_confidence"]
+    del project["config"]["data_dictionary"]["csv_path"]
+    _, doc = run_command(project)
+    assert doc["csv"] is None and doc["dry_run_sample"] == "not run: CSV not found (None)"
+
+
+def test_command_default_output_folder_is_created(project):
+    del project["config"]["rule_suggestion"]["output_dir"]
+    path, _ = run_command(project)
+    assert path.parent == (project["dir"] / "outputs" / "suggestions").resolve()
+
+
+def test_command_builds_the_llm_client_with_the_configured_timeout(project, monkeypatch):
+    from agent.tasks import llm_dedup
+
+    seen = []
+    client = Client()
+    monkeypatch.setattr(llm_dedup, "build_client", lambda cfg: seen.append(cfg) or client)
+    project["config"]["rule_suggestion"]["timeout"] = 5
+    _, doc = run_command(project, use_llm=True)
+    assert seen == [{"timeout": 5}] and doc["llm"]["used"] is True and client.calls
+    del project["config"]["rule_suggestion"]["timeout"]
+    run_command(project, use_llm=True)
+    assert seen[1] == {"timeout": 60}
+
+
 def test_command_never_changes_the_config(project):
     config_file = project["dir"] / "agent_config.yaml"
     before = config_file.read_bytes()
@@ -677,6 +1021,102 @@ def test_cli(project, monkeypatch, capsys):
     accept_all(path, lambda d: d["suggestions"][0]["rule"].update(type="bogus"))
     assert sr.main(["--accepted", str(path)]) == 1
     assert "WARNING: suggestion 1" in capsys.readouterr().err
+
+
+def test_output_file_keeps_unicode_and_key_order_and_numbers_names_in_one_second(project, monkeypatch):
+    from datetime import datetime as real
+
+    class Fixed(real):
+        @classmethod
+        def now(cls, tz=None):
+            return real(2026, 1, 2, 3, 4, 5, tzinfo=tz)
+    monkeypatch.setattr(sr, "datetime", Fixed)
+    names = [run_command(project)[0].name for _ in range(3)]
+    assert names == ["suggested_rules_20260102_030405.yaml", "suggested_rules_20260102_030405_2.yaml",
+                     "suggested_rules_20260102_030405_3.yaml"]
+    text = (project["dir"] / "suggestions" / names[0]).read_text(encoding="utf-8")
+    body = text[text.index("generated_at:"):]
+    assert body.startswith("generated_at: '2026-01-02T03:04:05+00:00'\nconfig: ''\ndictionary: ")
+    assert "evidence: (0–10)" in body                                 # not escaped
+
+
+def test_accepted_snippet_keeps_label_first_unicode_and_the_task_given(project):
+    path, _ = run_command(project)
+
+    def edit(doc: dict[str, Any]) -> None:
+        doc["suggestions"][0]["task"] = "invalid_entries"              # a range is not an entries rule
+        doc["suggestions"][2]["rule"]["allowed"] = ["é-mail", "chat"]
+        doc["suggestions"][2]["rule"]["label"] = "dup"
+        doc["suggestions"][1]["rule"]["label"] = "dup"
+    accept_all(path, edit)
+    snippet, count, problems = sr.accepted_snippet(path)
+    assert problems == ["suggestion 1: type 'range' does not belong to task 'invalid_entries'",
+                        "suggestion 3: label 'dup' is used twice"]
+    assert count == 2                                                  # suggestion 4 still read
+    assert snippet.startswith("impossible_values:\n  rules:\n  - label: dup\n    type: range\n")
+    assert "month_format" in snippet and "é-mail" not in snippet
+
+
+def test_cli_flags_reach_the_command(project, monkeypatch, capsys):
+    from agent.tasks import llm_dedup
+
+    monkeypatch.chdir(project["dir"])
+    client = Client()
+    monkeypatch.setattr(llm_dedup, "build_client", lambda cfg: client)
+    assert sr.main(["--config", "agent_config.yaml", "--llm", "--no-dry-run", "--out-dir", "here"]) == 0
+    out = capsys.readouterr().out
+    assert "LLM: claude-test, 1 request(s), 0 failed, 0 proposal(s) rejected." in out
+    assert "Dry run: off" in out
+    [path] = (project["dir"] / "here").glob("*.yaml")
+    assert out.splitlines()[-2] == f"Wrote {path.resolve()}"
+    assert yaml.safe_load(path.read_text(encoding="utf-8"))["config"] == "agent_config.yaml"
+
+    project["config"]["rule_suggestion"]["use_llm"] = True
+    (project["dir"] / "config").mkdir()
+    (project["dir"] / "config" / "agent_config.yaml").write_text(yaml.safe_dump(project["config"]), encoding="utf-8")
+    calls = len(client.calls)
+    assert sr.main(["--no-llm"]) == 0                                 # default --config path
+    assert len(client.calls) == calls and "LLM: not used (off" in capsys.readouterr().out
+
+
+def test_cli_accepted_output_and_exit_codes(project, monkeypatch, capsys):
+    monkeypatch.chdir(project["dir"])
+    path, _ = run_command(project)
+    accept_all(path, lambda d: [d["suggestions"][0]["rule"].update(type="bogus"),
+                                *[x.update(accept=False) for x in d["suggestions"][1:]]])
+    assert sr.main(["--accepted", str(path)]) == 1                     # a problem, nothing accepted
+    assert capsys.readouterr().err.splitlines() == [
+        "WARNING: suggestion 1: type 'bogus' is not one of ['enum', 'pattern', 'range']",
+        "No suggestions have accept: true."]
+    accept_all(path, lambda d: [d["suggestions"][0]["rule"].update(type="range"),
+                                *[x.update(accept=False) for x in d["suggestions"][1:]]])
+    assert sr.main(["--accepted", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert out == (f"# 1 accepted rule(s) from {path.name}: paste under the matching sections.\n"
+                   "impossible_values:\n  rules:\n  - label: nps_range\n    type: range\n    column: NPS\n"
+                   "    min: 0\n    max: 10\n    description: NPS must be between 0 and 10\n")
+
+
+def test_cli_help_describes_the_options(capsys):
+    with pytest.raises(SystemExit):
+        sr.main(["--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    for text in ("Suggest validation rules from the data dictionary.", "--llm",
+                 "also ask Claude (paid API; needs ANTHROPIC_API_KEY)", "--no-llm", "--no-dry-run",
+                 "--out-dir OUT_DIR", "--accepted FILE",
+                 "print the accepted rules of a reviewed suggestions file as a config snippet"):
+        assert text in out
+
+
+def test_cli_error_messages(project, monkeypatch, capsys):
+    monkeypatch.chdir(project["dir"])
+    assert sr.main(["--config", "nope.yaml"]) == 2
+    assert capsys.readouterr().err == "ERROR: config not found: nope.yaml\n"
+    assert sr.main(["--accepted", "nope.yaml"]) == 2
+    assert capsys.readouterr().err == "ERROR: nope.yaml not found\n"
+    (project["dir"] / "dictionary.md").unlink()
+    assert sr.main(["--config", "agent_config.yaml"]) == 2
+    assert capsys.readouterr().err == "ERROR: data dictionary not found: dictionary.md\n"
 
 
 def test_cli_errors(project, monkeypatch, capsys):

@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
+import re
 from pathlib import Path
 from typing import Any
 
@@ -273,27 +274,45 @@ def test_outliers_configured(tmp_path):
     config = minimal_config(tmp_path, outliers={
         "iqr_multiplier": 3.0, "zscore_threshold": 2.0, "min_non_null_rows": 3,
         "temporal_min_year": 1990, "temporal_max_year": 2040, "columns_exclude": ["BOTH"],
+        "reports_dir": "ol_reports",
     })
+    config["data_dictionary"]["reports_dir"] = "dd_reports"
     df = outlier_frame()
-    df["when"] = ["2024-06-01"] * 28 + ["1989-12-31", "2041-01-01"]
+    # 1995 and 2038 are outliers only under the default 2000–2035 range.
+    df["when"] = ["2024-06-01"] * 26 + ["1995-06-01", "2038-01-01", "1989-12-31", "2041-01-01"]
     df["tiny"] = [1.0, 2.0, 3.0] + [np.nan] * (N - 3)
     result = ok(OutliersTask(), tmp_path, config, df)
     by_col = {f["column"]: f for f in result.raw_findings["outliers"]}
     assert "both" not in by_col
     assert by_col["when"]["violation_count"] == 2
+    assert by_col["when"]["detail"] == ("2 timestamp(s) outside 1990–2040; examples: "
+                                        "1989-12-31 00:00:00+00:00, 2041-01-01 00:00:00+00:00")
     assert by_col["sparse"]["iqr"]["fence_high"] == format_number(
         (lambda q: q[0.75] + 3.0 * (q[0.75] - q[0.25]))(df["sparse"].dropna().quantile([0.25, 0.75])))
     assert by_col["sparse"]["zscore"]["threshold"] == 2.0
     assert "tiny" not in by_col                                        # evaluated, nothing flagged
+    assert result.message == "Outliers report written"
+    assert result.report_path.parent == (tmp_path / "ol_reports").resolve()
+    assert re.fullmatch(r"outliers_report_\d{8}_\d{6}\.md", result.report_path.name)
     text = report_text(result)
     assert "both (excluded)" in text
     assert "too few non-null values" not in text
+    assert f"- **CSV:** `{(tmp_path / 'data.csv').resolve()}`" in text
+    assert "- **IQR multiplier:** 3.0 (fences: Q1 − 3.0×IQR, Q3 + 3.0×IQR)" in text
+    assert "- **Z-score threshold:** ±2.0" in text
+
+
+def test_outliers_reports_dir_falls_back_to_the_dictionary_setting(tmp_path):
+    config = minimal_config(tmp_path)
+    config["data_dictionary"]["reports_dir"] = "dd_reports"
+    result = ok(OutliersTask(), tmp_path, config, outlier_frame())
+    assert result.report_path.parent == (tmp_path / "dd_reports").resolve()
 
 
 def test_outliers_temporal_needs_min_non_null(tmp_path):
-    df = pd.DataFrame({"when": ["1950-01-01"] * 5 + [None] * 25, "n": [1.0] * N})
+    df = pd.DataFrame({"when": ["1950-01-01"] * 5 + [None] * 25, "n": [1.0] * (N - 1) + [99.0]})
     result = ok(OutliersTask(), tmp_path, minimal_config(tmp_path), df)
-    assert result.raw_findings["outliers"] == []
+    assert [f["column"] for f in result.raw_findings["outliers"]] == ["n"]   # the next column is still checked
     assert "when (too few non-null values: 5)" in report_text(result)
 
 
@@ -649,6 +668,44 @@ def test_data_types_configured_sample_count(tmp_path):
     config = minimal_config(tmp_path, data_types={"sample_values_count": 2})
     [profile] = ok(DataTypesTask(), tmp_path, config, df).raw_findings["profiles"]
     assert profile["sample_values"] == ["s0", "s1"]
+
+
+def test_data_types_configured_thresholds_and_report(tmp_path):
+    """Each data_types setting is read under its own name and reaches the report."""
+    df = pd.DataFrame({"n": [i % 8 for i in range(40)],             # 8 distinct
+                       "u": [f"u{i}" for i in range(39)] + [None]})  # 39 of 40 unique
+    config = minimal_config(tmp_path, data_types={
+        "categorical_cardinality_max": 8, "uniqueness_id_threshold": 0.975,
+        "reports_dir": "dt_reports"})
+    config["data_dictionary"]["reports_dir"] = "dd_reports"
+    result = ok(DataTypesTask(), tmp_path, config, df)
+    assert result.message == "Data types report written"
+    profiles = {p["column"]: p for p in result.raw_findings["profiles"]}
+    assert profiles["n"]["semantic_type"] == "categorical"       # 8 distinct, max 8
+    assert profiles["u"]["semantic_type"] == "identifier"        # 39/40 = 97.5% >= 97.5%
+    assert profiles["u"]["null_rate"] == 1 / 40                  # rates use the row count
+    assert result.report_path.parent == (tmp_path / "dt_reports").resolve()
+    assert re.fullmatch(r"data_types_report_\d{8}_\d{6}\.md", result.report_path.name)
+    text = result.report_path.read_text(encoding="utf-8")
+    assert f"- **CSV:** `{(tmp_path / 'data.csv').resolve()}`" in text
+    assert "- **Categorical cardinality max:** 8" in text
+    assert "- **Identifier uniqueness threshold:** 98%" in text
+    assert "| 97.5% | 2.5% |" in text
+
+
+def test_data_types_categorical_max_setting_is_used(tmp_path):
+    """categorical_cardinality_max 3 turns a 5-value column from categorical into integer."""
+    df = pd.DataFrame({"n": [i % 5 for i in range(40)]})
+    config = minimal_config(tmp_path, data_types={"categorical_cardinality_max": 3})
+    [profile] = ok(DataTypesTask(), tmp_path, config, df).raw_findings["profiles"]
+    assert profile["semantic_type"] == "integer"
+
+
+def test_data_types_reports_dir_falls_back_to_the_dictionary_setting(tmp_path):
+    config = minimal_config(tmp_path)
+    config["data_dictionary"]["reports_dir"] = "dd_reports"
+    result = ok(DataTypesTask(), tmp_path, config, SMALL)
+    assert result.report_path.parent == (tmp_path / "dd_reports").resolve()
 
 
 @pytest.mark.parametrize("task, section, rule", [
