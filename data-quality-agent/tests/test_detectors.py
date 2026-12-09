@@ -198,6 +198,11 @@ def test_numeric_stats_round_the_mean_to_four_places():
     assert stats == {"min": "1", "max": "2", "mean": "1.6667", "sample_values": ["1", "2"]}
 
 
+def test_numeric_stats_mean_near_a_whole_number_shows_as_whole():
+    """Rounded to 4 places first, so 2.00002 shows as "2" (format_number alone gives "2.0")."""
+    assert dt._column_stats(pd.Series([2.00001, 2.00003]), "decimal", 5)["mean"] == "2"
+
+
 def test_numeric_stats_skip_text_in_a_mostly_numeric_column():
     values = ["1", "2", "x"] + [str(i) for i in range(30)]
     stats = dt._column_stats(pd.Series(values), "decimal", 2)
