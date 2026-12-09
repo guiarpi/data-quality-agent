@@ -143,15 +143,10 @@ def _temporal_outliers(
     utc=True is required: without it, a column containing mixed UTC offsets
     parses to object dtype rather than datetime64, which breaks the .dt
     accessor below. Normalising to UTC is safe here because we only compare
-    the calendar year against a plausible range.
+    the calendar year against a plausible range. (A fallback for pandas
+    without format='mixed' was removed: requirements.txt needs pandas 2.0+.)
     """
-    try:
-        parsed = pd.to_datetime(
-            series, errors="coerce", format="mixed", utc=True
-        ).dropna()
-    except (TypeError, ValueError):
-        # Fallback for older pandas versions without format='mixed'.
-        parsed = pd.to_datetime(series, errors="coerce", utc=True).dropna()
+    parsed = pd.to_datetime(series, errors="coerce", format="mixed", utc=True).dropna()
 
     if parsed.empty:
         return {"total": 0, "rate": 0.0, "sample": []}
@@ -195,10 +190,7 @@ def _is_timestamp_col(series: pd.Series) -> bool:
     sample = series.dropna().head(50)
     if sample.empty:
         return False
-    try:
-        parsed = pd.to_datetime(sample, errors="coerce", format="mixed", utc=True)
-    except (TypeError, ValueError):
-        parsed = pd.to_datetime(sample, errors="coerce", utc=True)
+    parsed = pd.to_datetime(sample, errors="coerce", format="mixed", utc=True)
     return parsed.notna().mean() >= 0.8
 
 

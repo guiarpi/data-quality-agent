@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from agent.tasks import categorical_cleaning as cc
+from agent.tasks import data_types as dt
 from agent.tasks import data_dictionary as dd
 from agent.tasks import impossible_values as iv
 from agent.tasks import invalid_entries as ie
@@ -151,6 +152,100 @@ def test_date_strings_are_timestamps_before_identifier():
     assert infer(unique_dates) == "timestamp"
 
 
+def infer_with(values, *, categorical_max=5, id_threshold=0.99, dtype=None):
+    return _infer_semantic_type(pd.Series(values, dtype=dtype),
+                                categorical_max=categorical_max, id_threshold=id_threshold)
+
+
+@pytest.mark.parametrize("values", [list(range(10)), [f"v{i}" for i in range(10)]])
+def test_identifier_threshold_is_inclusive(values):
+    """A unique rate equal to the threshold is an identifier (numbers and text)."""
+    assert infer_with(values, id_threshold=1.0) == "identifier"
+
+
+@pytest.mark.parametrize("values", [list(range(5)), [f"v{i}" for i in range(5)]])
+def test_identifier_needs_more_distinct_values_than_categorical_max(values):
+    """Five unique values with categorical_max 5 are categorical, not an identifier."""
+    assert infer_with(values) == "categorical"
+
+
+@pytest.mark.parametrize("values", [[i % 5 for i in range(100)], [f"v{i % 5}" for i in range(100)]])
+def test_categorical_max_is_inclusive(values):
+    assert infer_with(values) == "categorical"
+
+
+def test_timestamp_parse_threshold_is_inclusive():
+    """Exactly 80% of values parse as dates: timestamp. 10% does not."""
+    eight_of_ten = [f"2024-01-0{i + 1}" for i in range(8)] + ["xx a", "yy b"]
+    assert infer_with(eight_of_ten * 10) == "timestamp"
+    one_of_ten = ["2024-01-01"] + [f"w{i} t" for i in range(9)]
+    assert infer_with(one_of_ten * 10) == "free_text"
+
+
+def test_numeric_parse_threshold_is_inclusive():
+    """Exactly 95% of text values parse as numbers: numeric. 5% does not."""
+    nineteen_of_twenty = [f"{i}.5" for i in range(19)] + ["abc"]
+    assert infer_with(nineteen_of_twenty * 2) == "decimal"
+    one_of_twenty = ["7"] + [f"w{i} t" for i in range(19)]
+    assert infer_with(one_of_twenty * 2) == "free_text"
+
+
+# ═══ data_types: column statistics and profiles ═════════════════════════════
+
+
+def test_numeric_stats_round_the_mean_to_four_places():
+    stats = dt._column_stats(pd.Series([1, 2, 2]), "integer", 5)
+    assert stats == {"min": "1", "max": "2", "mean": "1.6667", "sample_values": ["1", "2"]}
+
+
+def test_numeric_stats_skip_text_in_a_mostly_numeric_column():
+    values = ["1", "2", "x"] + [str(i) for i in range(30)]
+    stats = dt._column_stats(pd.Series(values), "decimal", 2)
+    assert stats == {"min": "0", "max": "29", "mean": "13.6875", "sample_values": ["1", "2"]}
+
+
+def test_numeric_stats_overflowing_mean_is_infinity_without_warning():
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        stats = dt._column_stats(pd.Series([1e308, 1e308]), "decimal", 5)
+    assert stats["mean"] == "Infinity"
+
+
+def test_timestamp_stats_parse_mixed_formats_and_offsets_in_utc():
+    """Mixed formats and offsets are compared in UTC; an unparseable value is skipped."""
+    values = ["2024-01-05", "01/02/2024 10:00", "2024-03-01T00:00:00+02:00", "bad"]
+    stats = dt._column_stats(pd.Series(values), "timestamp", 5)
+    assert stats["min"] == "2024-01-02 10:00:00+00:00"
+    assert stats["max"] == "2024-02-29 22:00:00+00:00"
+
+
+@pytest.mark.parametrize("semantic_type", ["categorical", "free_text", "identifier"])
+def test_other_types_get_sample_values_only(semantic_type):
+    stats = dt._column_stats(pd.Series(["b", "a", "b"]), semantic_type, 5)
+    assert stats == {"sample_values": ["b", "a"]}
+
+
+def profile(values, total_rows=None, dtype=None):
+    series = pd.Series(values, dtype=dtype)
+    return dt._profile_column("c", series, categorical_max=5, id_threshold=0.99, sample_count=5,
+                              total_rows=len(series) if total_rows is None else total_rows)
+
+
+def test_profile_counts_nulls_and_distinct_values():
+    p = profile([1.0, None, 1.0, 2.0])
+    assert (p["column"], p["pandas_dtype"], p["semantic_type"]) == ("c", "float64", "boolean_like")
+    assert (p["null_count"], p["null_rate"]) == (1, 0.25)
+    assert (p["distinct_values"], p["unique_rate"]) == (2, 0.5)
+
+
+def test_profile_of_an_empty_column_has_zero_rates():
+    p = profile([], dtype="float64")
+    assert (p["null_count"], p["null_rate"], p["distinct_values"], p["unique_rate"]) == (0, 0.0, 0, 0.0)
+    assert p["semantic_type"] == "unknown"
+
+
 # ═══ impossible_values ══════════════════════════════════════════════════════
 
 
@@ -278,6 +373,95 @@ def test_constant_column_has_no_outliers():
     s = pd.Series([5.0] * 50)
     assert ol._iqr_outliers(s, 1.5)["total"] == 0
     assert ol._zscore_outliers(s, 3.0)["total"] == 0
+
+
+NO_IQR = {"low_count": 0, "high_count": 0, "total": 0, "rate": 0.0, "sample_low": [], "sample_high": []}
+
+
+def test_iqr_fences_are_not_outliers_and_text_is_ignored():
+    """Values exactly on a fence are kept; text is coerced away, not an error."""
+    s = pd.Series([2.0, 2, 2, 4, 6, 6, 6, -4, 12, 12.5, -4.5, "x"], dtype=object)
+    assert ol._iqr_outliers(s, 1.5) == {
+        "fence_low": "-4", "fence_high": "12", "low_count": 1, "high_count": 1, "total": 2,
+        "rate": 2 / 11, "sample_low": ["-4.5"], "sample_high": ["12.5"]}
+
+
+def test_iqr_samples_at_most_five_values():
+    s = pd.Series([0.0] * 20 + [1.0] * 20 + [100.0 + i for i in range(7)])
+    assert ol._iqr_outliers(s, 1.5) == {
+        "fence_low": "-1.5", "fence_high": "2.5", "low_count": 0, "high_count": 7, "total": 7,
+        "rate": 7 / 47, "sample_low": [], "sample_high": ["100", "101", "102", "103", "104"]}
+
+
+@pytest.mark.parametrize("values", [
+    ["a", None],                                            # nothing numeric
+    [-1.7e308, -1.7e308, 1.7e308, 1.7e308],                 # q3 - q1 overflows
+])
+def test_iqr_without_usable_quartiles_has_no_fences(values):
+    assert ol._iqr_outliers(pd.Series(values, dtype=object), 1.5) == {
+        "fence_low": "—", "fence_high": "—", **NO_IQR}
+
+
+def test_iqr_of_a_constant_column_reports_the_value_as_both_fences():
+    assert ol._iqr_outliers(pd.Series([5.0] * 10), 1.5) == {
+        "fence_low": 5.0, "fence_high": 5.0, **NO_IQR}
+
+
+def no_z(threshold, mean, std):
+    return {"threshold": threshold, "mean": mean, "std": std, "low_count": 0, "high_count": 0,
+            "total": 0, "rate": 0.0, "sample_low": [], "sample_high": []}
+
+
+@pytest.mark.parametrize("values, expected", [
+    (["a"], no_z(3.0, "NaN", "NaN")),                       # nothing numeric
+    ([1.0], no_z(3.0, "1", "NaN")),                         # one value: no std
+    ([1.0, 3.0], no_z(3.0, "2", "1.4142")),                 # two values: std, no outlier
+    ([5.0] * 4, no_z(3.0, "5", "0")),                       # constant
+])
+def test_zscore_without_outliers_reports_mean_and_std(values, expected):
+    assert ol._zscore_outliers(pd.Series(values, dtype=object), 3.0) == expected
+
+
+def test_zscore_with_std_of_exactly_one_and_text_ignored():
+    s = pd.Series([0.0, 1.0, 2.0, "x"], dtype=object)
+    assert ol._zscore_outliers(s, 0.5) == {
+        "threshold": 0.5, "mean": "1", "std": "1", "low_count": 1, "high_count": 1, "total": 2,
+        "rate": 2 / 3, "sample_low": ["0"], "sample_high": ["2"]}
+
+
+def test_zscore_samples_at_most_five_values():
+    s = pd.Series([0.0] * 200 + [100.0 + i for i in range(7)])
+    result = ol._zscore_outliers(s, 3.0)
+    assert (result["mean"], result["std"], result["high_count"], result["rate"]) == (
+        "3.4831", "18.6667", 7, 7 / 207)
+    assert result["sample_high"] == ["100", "101", "102", "103", "104"]
+
+
+def test_temporal_outliers_rate_uses_parsed_values_and_samples_five():
+    s = pd.Series([f"1990-01-0{i}" for i in range(1, 8)] + ["2024-01-01", "bad"])
+    result = ol._temporal_outliers(s, 2000, 2035)
+    assert (result["min_year"], result["max_year"], result["total"], result["rate"]) == (2000, 2035, 7, 7 / 8)
+    assert result["sample"] == [f"1990-01-0{i} 00:00:00+00:00" for i in range(1, 6)]
+
+
+def test_temporal_outliers_of_unparseable_values_is_empty():
+    assert ol._temporal_outliers(pd.Series(["bad", None]), 2000, 2035) == {
+        "total": 0, "rate": 0.0, "sample": []}
+
+
+@pytest.mark.parametrize("values, expected", [
+    (["2024-01-01"] * 8 + ["x", "y"], True),                # 80% parse: inclusive
+    (["2024-01-01"] * 7 + ["x", "y", "z"], False),
+    ([None, None], False),
+    ([1, 2], False),                                         # numbers are not timestamps
+    (["x"] * 10 + ["2024-01-01"] * 40 + ["x"] * 100, True),  # only the first 50 values are tried
+])
+def test_is_timestamp_col(values, expected):
+    assert ol._is_timestamp_col(pd.Series(values, dtype=object if values[0] is None else None)) == expected
+
+
+def test_is_timestamp_col_accepts_datetime_dtype():
+    assert ol._is_timestamp_col(pd.Series(pd.date_range("2024-01-01", periods=3)))
 
 
 def test_temporal_range_is_inclusive_by_year():
