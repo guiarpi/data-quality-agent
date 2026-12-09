@@ -1,7 +1,7 @@
 # Future Enhancements
 
 **Status:** Done: the P0, P1 and P2 tiers, P3.1, and the free-cost plan
-(F1–F6), which supersedes P3.2. Open: F7 (raise the lowest mutation scores).
+(F1–F7), which supersedes P3.2.
 
 > **Free-cost decision (3 December 2026).** The project must cost nothing to
 > run: no paid APIs and no paid warehouses. The LLM features stay optional and
@@ -56,7 +56,7 @@ Estimates are in focused working hours, assuming familiarity with the
 | ~~**F3**~~ | ✅ **Done** (`c1f32cf`) — Domain vocabulary for rule suggestion | 2–3 h | Medium | Low | F1 |
 | ~~**F4**~~ | ✅ **Done** (`819c219`) — DuckDB execution: full-file checks on CSV and Parquet | 10–15 h | High | High | P1.1, P1.3 |
 | ~~**F6**~~ | ✅ **Done** (`07b8e2b`) — Mutation coverage of the full-file backend (`fullscan.py`) | 1–2 h | Low | Low | F4, P1.3 |
-| **F7** | Raise the lowest mutation scores (`data_types`, `outliers`, `suggest_rules`) | 3–5 h | Low | Low | F6 |
+| ~~**F7**~~ | ✅ **Done** (`a819e74`) — Raise the lowest mutation scores (`data_types`, `outliers`, `suggest_rules`) | 3–5 h | Low | Low | F6 |
 
 | Tier | Total effort |
 |---|---|
@@ -1345,7 +1345,7 @@ get tests.
 
 ## F7 — Raise the lowest mutation scores
 
-**Status:** Open.
+**Status:** ✅ Done — commit `a819e74` on `feature/f7-mutation-tests`.
 
 **Effort:** 3–5 h · **Impact:** Low · **Risk:** Low · **Prerequisite:** F6
 
@@ -1397,6 +1397,67 @@ From the nightly run of 8 December (commit `a35c523`, pandas 3.1.2, mutmut
   shows it.
 - Tests only: no change to detector behaviour, so QUICKSTART's planted
   findings stay the same.
+
+### Result
+
+- **Survivors sorted.** Taken from the nightly run's survivor list and read
+  with `mutmut show`. Most were untested behaviour, not wording:
+  - `data_types`: the inclusive thresholds (identifier, categorical, 80%
+    date parse, 95% number parse), every column statistic, the null and
+    unique rates, and the config keys and report of `run`.
+  - `outliers`: the full result of the edge cases (no numbers, a constant
+    column, quartiles that overflow, one value, std of exactly 1), values
+    on a fence, the cap of five examples, the year-range settings and the
+    report path.
+  - `suggest_rules`: the confidence and evidence of each extraction rule,
+    the limits of a list (50 values, 40 characters, 3 words), exact
+    validation and vocabulary messages, the LLM path (fake clients only),
+    the whole written file, the printed summary and the CLI flags.
+- **122 new tests** (749 → 871), passing on pandas 2.2.3 and 3.1.2.
+- **One code change.** `outliers.py` had a fallback for pandas without
+  `format='mixed'`. `requirements.txt` needs pandas 2.0+, which always has
+  it, and no input tried (dicts, lists, bytes, mixed time zones, huge
+  integers…) makes the call raise on pandas 2.2.3 or 3.1.2. The fallback was
+  dead code, and 20 of the survivors. It was removed.
+- **Why `data_types` scored lower in CI (73.4%) than locally (76.4%).** The
+  difference was 11 mutants in the timestamp statistics of `_column_stats`:
+  - 8 were timeouts in the local F6 run (the heavily loaded one), counted as
+    caught. In CI they survived.
+  - 3 remove `utc=True`. On pandas 2.2.3 that gives a `FutureWarning`, which
+    fails the tests. On pandas 3.1.2 it raises `ValueError`, which
+    `_column_stats` catches silently, and no test checked the timestamp
+    min and max.
+  - A test of those statistics now catches all 11 on both versions.
+- **Deliberate breaks** (`python -B`), each failing at least one test: the
+  80% timestamp threshold and `utc=True` in `outliers`; the IQR rate; the
+  mean rounding and `utc=True` in `data_types`; a latitude confidence and
+  the `min_confidence` boundary in `suggest_rules`. Breaking the mean
+  rounding first failed no test: `format_number` checks for a whole number
+  before rounding, so without it a mean of 2.00002 shows as `2.0`, not
+  `2`. A test for that was added (`95bf1c6`).
+- **Full run** (pandas 3.1.2, mutmut 3.10.0, commit `a819e74`): 10,196
+  mutants, 7 timeouts (the nightly run had 8). Logic 7,894/8,747 =
+  **90.2%**, overall 8,613/10,196 = **84.5%** (was 84.1% and
+  79.2%). `ci/mutation_score.py` passes.
+
+  | Module | Logic before | Logic after | Overall after |
+  |---|---|---|---|
+  | `agent.tasks.data_types` | 73.4% | 354/369 = **95.9%** | 81.1% |
+  | `agent.tasks.outliers` | 79.6% | 714/736 = **97.0%** | 88.8% |
+  | `agent.suggest_rules` | 80.8% | 2,126/2,229 = **95.4%** | 95.4% |
+
+  Other modules moved by one or two mutants between runs (for example
+  `categorical_cleaning` 597 → 595 caught); their code did not change.
+- **What still survives** in the three modules is mostly equivalent or
+  invisible in CI: a zero-row branch that an earlier return makes
+  unreachable, a datetime column that the text path also types as a
+  timestamp, `round(inf)` being `inf`, `encoding="UTF-8"` or `None` for
+  `"utf-8"`, `datetime.now(None)` on a UTC machine, and help-text wording.
+  Two of the survivors (the mean rounding) are caught by `95bf1c6`, which
+  this run predates.
+- The CI sequence passes on both backends: 9/9 tasks, 0 warnings with
+  `python -W always`, recall 53/53, gate 22/22, backends agree on all 9
+  tasks.
 
 ---
 
